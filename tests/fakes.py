@@ -1,0 +1,45 @@
+import json
+from pathlib import Path
+
+import httpx
+from langchain_core.messages import AIMessage, ToolMessage
+from langchain_core.runnables import RunnableLambda
+
+from talent_scout.schemas import ParsedRequest, SearchPlan
+from talent_scout.tools.adzuna import make_search_tool
+
+
+class FixtureModel:
+    """Minimal adapter at the model boundary. LangGraph, ToolNode and the saver stay real."""
+    def with_structured_output(self, schema):
+        def respond(messages):
+            payload = json.loads(messages[-1][1])
+            if schema is ParsedRequest:
+                clear = "Javascript" in payload["request"] or any(
+                    "Javascript" in pair["answer"] for pair in payload["answers"])
+                return ParsedRequest(role="Javascript Developer" if clear else "engineer",
+                                     location="Marlow", country="gb", location_scope="city")
+            if schema is SearchPlan:
+                return SearchPlan(title_variants=[payload["role"]], country="gb", where="Marlow")
+            raise AssertionError(schema)
+        return RunnableLambda(respond)
+
+    def bind_tools(self, tools):
+        assert tools[0].name == "search_jobs"
+        def respond(history):
+            if isinstance(history[-1], ToolMessage):
+                return AIMessage(content="Done.")
+            plan = json.loads(history[-1].content)
+            return AIMessage(content="", tool_calls=[{"name": "search_jobs", "id": "fixture-call",
+                             "args": {"title": plan["title_variants"][0], "page": 1}}])
+        return RunnableLambda(respond)
+
+
+def fixture_tool(folder, status=200):
+    # Subset of the published example at https://developer.adzuna.com/docs/search (example 1).
+    data = json.loads((Path(__file__).parent / "fixtures/search.json").read_text())
+    def get(*args, **kwargs):
+        if status == "timeout":
+            raise httpx.ReadTimeout("test")
+        return httpx.Response(status, json=data)
+    return make_search_tool(folder, get=get, sleep=lambda _: None)

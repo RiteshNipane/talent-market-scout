@@ -1,0 +1,14 @@
+.env
+.env.*
+!.env.example
+.venv/
+venv/
+__pycache__/
+.cache/
+*.pyc
+*.pdf
+INTERVIEW_PREP.md
+.pytest_cache/
+.ruff_cache/
+.streamlit/secrets.toml
+runs/
