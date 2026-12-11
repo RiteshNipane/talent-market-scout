@@ -26,6 +26,8 @@ class ScoutState(TypedDict, total=False):
     batch_results appends independent Send outputs at the fan-in barrier.
     market_stats holds computed indicators and their per-posting evidence ledger.
     brief and brief_markdown hold the validated report and its deterministic rendering.
+    require_plan_approval enables the review pause. plan_approved records the decision.
+    fetch_stopped ends search after missing scope or a model outage.
     """
 
     raw_request: str
@@ -47,3 +49,6 @@ class ScoutState(TypedDict, total=False):
     market_stats: dict
     brief: dict
     brief_markdown: str
+    require_plan_approval: bool
+    plan_approved: bool
+    fetch_stopped: bool

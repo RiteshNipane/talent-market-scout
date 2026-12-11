@@ -15,7 +15,9 @@ def credentials(monkeypatch):
 def test_clear_cli_and_cache(tmp_path):
     graph = build_graph(FixtureModel(), fixture_tool(tmp_path))
     for expected_hit in (False, True):
-        state = drive(graph, "Javascript Developer in Marlow", ask=lambda _: pytest.fail("unexpected pause"))
+        state = drive(
+            graph, "Javascript Developer in Marlow", ask=lambda _: pytest.fail("unexpected pause")
+        )
         assert [p["id"] for p in state["relevant"]] == ["129698749"]
         assert state["fetch_log"][0]["cache_hit"] == expected_hit
 
@@ -37,7 +39,9 @@ def test_pause_resume(tmp_path, answer, expected):
 
 @pytest.mark.parametrize("status", [429, 503, "timeout"])
 def test_source_failure_is_data(tmp_path, status):
-    state = drive(build_graph(FixtureModel(), fixture_tool(tmp_path, status)), "Javascript Developer")
+    state = drive(
+        build_graph(FixtureModel(), fixture_tool(tmp_path, status)), "Javascript Developer"
+    )
     assert state["errors"] and state["relevant"] == []
     assert state["fetch_log"][0]["http_attempts"] == 3
     assert "offline-fixture" not in str(state["errors"])

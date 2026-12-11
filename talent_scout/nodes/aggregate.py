@@ -7,10 +7,21 @@ from statistics import median
 from rapidfuzz import fuzz, process
 from ..config import COUNTRY_CURRENCY, MAX_ANALYSED
 
-ALIASES = {"postgres": "PostgreSQL", "psql": "PostgreSQL", "postgresql": "PostgreSQL",
-           "ms excel": "Excel", "microsoft excel": "Excel", "excel": "Excel", "sql": "SQL",
-           "python": "Python", "javascript": "JavaScript", "js": "JavaScript",
-           "powerbi": "Power BI", "power bi": "Power BI", "aws": "AWS"}
+ALIASES = {
+    "postgres": "PostgreSQL",
+    "psql": "PostgreSQL",
+    "postgresql": "PostgreSQL",
+    "ms excel": "Excel",
+    "microsoft excel": "Excel",
+    "excel": "Excel",
+    "sql": "SQL",
+    "python": "Python",
+    "javascript": "JavaScript",
+    "js": "JavaScript",
+    "powerbi": "Power BI",
+    "power bi": "Power BI",
+    "aws": "AWS",
+}
 
 
 def skill_name(name):
@@ -71,9 +82,11 @@ def aggregate(state):
     plan = state["search_plan"]
     local = COUNTRY_CURRENCY.get(plan["country"], "")
     requested = state["parsed_request"]["currency"].upper() or local
-    notes = ["Job descriptions are snippets. Skill shares use all analysed relevant postings.",
-             "Hourly pay assumes 2,080 hours/year; monthly pay assumes 12 months. "
-             "Unlabelled amounts above the documented floor are assumed annual."]
+    notes = [
+        "Job descriptions are snippets. Skill shares use all analysed relevant postings.",
+        "Hourly pay assumes 2,080 hours/year; monthly pay assumes 12 months. "
+        "Unlabelled amounts above the documented floor are assumed annual.",
+    ]
     factor = 1.0
     if requested != local:
         try:
@@ -90,10 +103,24 @@ def aggregate(state):
         if not facts or not facts["is_relevant"]:
             continue
         pay, status = annual_pay(row, facts, local)
-        ledger.append({"id": row["id"], "company": row["company"], "title": row["title"],
-                       "age_days": age_days(row["created"], now.date()), "pay_status": status,
-                       "annual_pay": round(pay * factor, 2) if pay is not None else None,
-                       "skills": sorted({skill_name(s) for s in facts["canonical_skills"] if s.strip()})})
+        ledger.append(
+            {
+                "id": row["id"],
+                "company": row["company"],
+                "title": row["title"],
+                "created": row["created"],
+                "salary_min": row["salary_min"],
+                "salary_max": row["salary_max"],
+                "reported_pay": row["disclosed"],
+                "period_hint": facts["pay_period_hint"],
+                "currency_hint": facts["currency_hint"],
+                "source_currency": local,
+                "age_days": age_days(row["created"], now.date()),
+                "pay_status": status,
+                "annual_pay": round(pay * factor, 2) if pay is not None else None,
+                "skills": sorted({skill_name(s) for s in facts["canonical_skills"] if s.strip()}),
+            }
+        )
     n = len(ledger)
     pay_values = [r["annual_pay"] for r in ledger if r["annual_pay"] is not None]
     if len(pay_values) >= 4:
@@ -103,25 +130,48 @@ def aggregate(state):
             pay = row["annual_pay"]
             if pay is not None and width > 0 and not q1 - 1.5 * width <= pay <= q3 + 1.5 * width:
                 row["pay_status"] = "outlier"
-    used = [r["annual_pay"] for r in ledger if r["annual_pay"] is not None and r["pay_status"] != "outlier"]
+    used = [
+        r["annual_pay"]
+        for r in ledger
+        if r["annual_pay"] is not None and r["pay_status"] != "outlier"
+    ]
     band = None
     if used:
-        band = dict(zip(("low", "median", "high"), (round(percentile(used, q), 2) for q in (.25,.5,.75))))
+        band = dict(
+            zip(
+                ("low", "median", "high"),
+                (round(percentile(used, q), 2) for q in (0.25, 0.5, 0.75)),
+            )
+        )
         band.update(currency=requested, period="annual")
     ages = [r["age_days"] for r in ledger if r["age_days"] is not None]
     employers = Counter(r["company"] for r in ledger if r["company"])
     skills = Counter(s for r in ledger for s in r["skills"])
-    pct = lambda count: round(100 * count / n, 1) if n else None
+
+    def pct(count):
+        return round(100 * count / n, 1) if n else None
+
     disclosed = sum(r["pay_status"] != "undisclosed" for r in ledger)
-    stats = {"timestamp": now.isoformat(), "analysed": n, "thin": n < plan["min_relevant"],
-             "target": plan["target_postings"], "title_matches": len(state["relevant"]),
-             "median_age": median(ages) if ages else None, "dated": len(ages),
-             "recent_pct": {str(d): pct(sum(age <= d for age in ages)) for d in (7,14,30)},
-             "employers": employers.most_common(10), "top_employer_pct": pct(max(employers.values(), default=0)),
-             "skills": [{"name": k, "count": v, "share_pct": pct(v)} for k,v in skills.most_common(10)],
-             "n_disclosed": disclosed, "disclosure_pct": pct(disclosed), "pay_used": len(used),
-             "unparseable": sum(r["pay_status"] in {"unparseable", "currency mismatch"} for r in ledger),
-             "outliers": sum(r["pay_status"] == "outlier" for r in ledger), "salary_band": band, "ledger": ledger}
+    stats = {
+        "timestamp": now.isoformat(),
+        "analysed": n,
+        "thin": n < plan["min_relevant"],
+        "target": plan["target_postings"],
+        "title_matches": len(state["relevant"]),
+        "median_age": median(ages) if ages else None,
+        "dated": len(ages),
+        "recent_pct": {str(d): pct(sum(age <= d for age in ages)) for d in (7, 14, 30)},
+        "employers": employers.most_common(10),
+        "top_employer_pct": pct(max(employers.values(), default=0)),
+        "skills": [{"name": k, "count": v, "share_pct": pct(v)} for k, v in skills.most_common(10)],
+        "n_disclosed": disclosed,
+        "disclosure_pct": pct(disclosed),
+        "pay_used": len(used),
+        "unparseable": sum(r["pay_status"] in {"unparseable", "currency mismatch"} for r in ledger),
+        "outliers": sum(r["pay_status"] == "outlier" for r in ledger),
+        "salary_band": band,
+        "ledger": ledger,
+    }
     if stats["thin"]:
         notes.append(f"Thin data: {n} analysed against the minimum of {plan['min_relevant']}.")
     if len(state["relevant"]) > MAX_ANALYSED:

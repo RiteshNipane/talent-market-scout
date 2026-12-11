@@ -12,10 +12,19 @@ def route_tool_call(state):
 
 def route_after_fetch(state):
     rows = state["relevant"]
-    if len(rows) < state["search_plan"]["min_relevant"] and state["retry_count"] < MAX_RETRIES:
+    source_failed = state.get("fetch_stopped") or (
+        state.get("fetch_log") and state["fetch_log"][-1]["error"]
+    )
+    if (
+        not source_failed
+        and len(rows) < state["search_plan"]["min_relevant"]
+        and state["retry_count"] < MAX_RETRIES
+    ):
         return "broaden_search"
     rows = rows[:MAX_ANALYSED]
     if not rows:
         return "aggregate"
-    return [Send("analyze_batch", {"scope": state["parsed_request"], "rows": rows[i:i + BATCH_SIZE]})
-            for i in range(0, len(rows), BATCH_SIZE)]
+    return [
+        Send("analyze_batch", {"scope": state["parsed_request"], "rows": rows[i : i + BATCH_SIZE]})
+        for i in range(0, len(rows), BATCH_SIZE)
+    ]
