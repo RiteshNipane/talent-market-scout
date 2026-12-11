@@ -23,6 +23,9 @@ class ScoutState(TypedDict, total=False):
     relevant is the filtered, deduplicated list. fetch_log appends page audit records.
     run_notes and errors append assumptions and failures across the entire run.
     retry_count counts graph widenings, distinct from transport retries.
+    batch_results appends independent Send outputs at the fan-in barrier.
+    market_stats holds computed indicators and their per-posting evidence ledger.
+    brief and brief_markdown hold the validated report and its deterministic rendering.
     """
 
     raw_request: str
@@ -40,3 +43,7 @@ class ScoutState(TypedDict, total=False):
     run_notes: Annotated[list[str], add]
     errors: Annotated[list[str], add]
     retry_count: int
+    batch_results: Annotated[list[dict], add]
+    market_stats: dict
+    brief: dict
+    brief_markdown: str

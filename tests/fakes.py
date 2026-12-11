@@ -5,7 +5,7 @@ import httpx
 from langchain_core.messages import AIMessage, ToolMessage
 from langchain_core.runnables import RunnableLambda
 
-from talent_scout.schemas import ParsedRequest, SearchPlan
+from talent_scout.schemas import Batch, Extraction, MarketBrief, ParsedRequest, SearchPlan
 from talent_scout.tools.adzuna import make_search_tool
 
 
@@ -14,6 +14,11 @@ class FixtureModel:
     def with_structured_output(self, schema):
         def respond(messages):
             payload = json.loads(messages[-1][1])
+            if schema is Batch:
+                return Batch(rows=[Extraction(id=r["id"], is_relevant=True, canonical_skills=["JavaScript"])
+                                   for r in payload["postings"]])
+            if schema is MarketBrief:
+                return MarketBrief.model_validate(payload["computed_brief"])
             if schema is ParsedRequest:
                 clear = "Javascript" in payload["request"] or any(
                     "Javascript" in pair["answer"] for pair in payload["answers"])
