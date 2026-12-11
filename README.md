@@ -123,3 +123,15 @@ python -m black --check .
 ```
 
 See [the design write-up](WRITEUP.md) and [the interview demo](DEMO_SCRIPT.md).
+
+## Assessment evidence
+
+| Area | Points | Where to verify |
+|---|---:|---|
+| Graph and state | 25 | `graph.py`, `state.py` and `routing.py` define the typed channels, conditional edges and Send fan-out. `test_analysis.py` exercises the 500-posting cap. |
+| Human review and robustness | 20 | `test_graph.py` resumes on the original thread. `test_delivery.py` exercises both UI pauses, exhausted quota and provider outage. |
+| Output quality | 20 | `nodes/aggregate.py` and the exported ledger expose pay exclusions, skill denominators, employer counts and recency. Two live examples remain to be verified with credentials. |
+| Prompting and schemas | 15 | `schemas.py`, `llm.py` and `nodes/brief.py` constrain responses and recover from numeric errors. `test_openai_adapter.py` checks the actual SDK request and parsed response offline. |
+| Code and README | 10 | The setup commands, pinned requirements and offline suite cover a fresh checkout. Public repository publication is pending. |
+| Extras | 5 | The Streamlit review form, editable search plan, parallel analysis, token logs and evaluation allowance guard are implemented. |
+| Write-up | 5 | [Design and failure observations](WRITEUP.md). Verify the pay disclosure fraction, top skill support and extra relevant IDs gained from each wider scope using your own live runs before citing them in an interview. |
