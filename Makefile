@@ -1,9 +1,11 @@
 PYTHON ?= python
-.PHONY: setup test run samples graph
+.PHONY: setup test run samples graph check
 setup:
 	$(PYTHON) -m pip install -e .
 test:
 	$(PYTHON) -m pytest -q
+check:
+	$(PYTHON) scripts/check_secrets.py
 run:
 	$(PYTHON) -m talent_scout "$(REQUEST)"
 samples:
