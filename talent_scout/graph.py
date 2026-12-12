@@ -9,6 +9,7 @@ from langgraph.graph.state import CompiledStateGraph
 from langchain_core.tools import BaseTool
 
 from .llm import get_model
+from .config import offline_enabled
 from .schemas import ParsedRequest, SearchPlan, Batch, MarketBrief
 from .nodes.analyze import analyze_batch
 from .nodes.aggregate import aggregate
@@ -31,10 +32,16 @@ def build_graph(
     *,
     model: Any = None,
     search: BaseTool | None = None,
+    offline: bool = False,
 ) -> CompiledStateGraph:
     """Compile a resumable graph; offline callers replace only external boundaries."""
+    offline = offline or offline_enabled()
+    if offline and model is None:
+        from .offline import FixtureModel
+
+        model = FixtureModel()
     providers = [("fixture", "recorded-demo", model)] if model is not None else None
-    search = search or make_search_tool()
+    search = search or make_search_tool(offline=offline)
     builder = StateGraph(ScoutState)
     for name, node, schema in [
         ("intake", intake, ParsedRequest),

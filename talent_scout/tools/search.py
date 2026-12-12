@@ -1,4 +1,5 @@
 import json
+import os
 import sqlite3
 import time
 from collections.abc import Callable
@@ -81,6 +82,12 @@ def make_search_tool(
         log = audit(title, page, plan)
         rows = []
         try:
+            selection = os.getenv("JOBS_SOURCE", "auto").strip().lower()
+            if selection == "jooble":
+                log["source"] = selection
+                raise ValueError("Jooble source unavailable pending verification.")
+            if selection not in {"auto", "adzuna"}:
+                raise ValueError("JOBS_SOURCE must be auto, jooble or adzuna.")
             if plan["country"] not in COUNTRY_CURRENCY or title not in plan["title_variants"]:
                 raise ValueError("Choose a planned title in a supported country")
             source: JobSource = AdzunaSource(Path(cache_dir), log, get, sleep, credentials, offline)

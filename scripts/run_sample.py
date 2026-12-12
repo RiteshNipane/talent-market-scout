@@ -7,7 +7,7 @@ from pathlib import Path
 from langchain_core.callbacks import get_usage_metadata_callback
 
 from talent_scout.cli import drive, save_run
-from talent_scout.config import missing_keys
+from talent_scout.config import missing_keys, offline_enabled
 from talent_scout.graph import build_graph
 
 CASES = {
@@ -21,6 +21,8 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("case", choices=CASES)
     case = parser.parse_args().case
+    if offline_enabled():
+        parser.exit(2, "OFFLINE=1 cannot generate a live sample.\n")
     missing = missing_keys()
     if missing:
         parser.exit(2, "Set in .env: " + ", ".join(missing) + "\n")

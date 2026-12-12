@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 
 import pytest
+import httpx
 
 from talent_scout.nodes.dedupe import unique_postings
 from talent_scout.state import merge_postings
@@ -67,3 +68,28 @@ def test_cache_namespaces_and_query_normalization(tmp_path: Path) -> None:
     )
     assert first != source_page_path(tmp_path, "jooble", "in", 1, query)
     assert first != source_page_path(tmp_path, "adzuna", "in", 1, query | {"distance": 50})
+
+
+@pytest.mark.parametrize("flag", [True, False], ids=["cli-flag", "environment"])
+def test_offline_cli_uses_matching_cache_without_http(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture, flag: bool
+) -> None:
+    """Both offline switches reach the real graph and export only the requested market."""
+    import sys
+    from talent_scout import cli, graph
+    from talent_scout.tools.search import make_search_tool
+
+    market = MARKETS[0]
+    save_page(page_path(tmp_path, "in", 1, market["query"]), {"results": market["results"]})
+    monkeypatch.setenv("JOBS_SOURCE", "adzuna")
+    monkeypatch.setenv("OFFLINE", "0" if flag else "1")
+    monkeypatch.setattr(httpx.Client, "send", unexpected_network)
+    monkeypatch.setattr("talent_scout.llm.candidates", unexpected_network)
+    monkeypatch.setattr(graph, "make_search_tool", lambda **kw: make_search_tool(tmp_path, **kw))
+    args = ["talent_scout", "Data Analyst, Bangalore"]
+    monkeypatch.setattr(sys, "argv", args + (["--offline"] if flag else []))
+    cli.main()
+    output = capsys.readouterr().out
+    assert "OFFLINE REPLAY" in output and "Bangalore" in output
+    assert f"adzuna:{market['results'][0]['id']}" in output and "Marlow" not in output
+    assert not (tmp_path / "evaluation.sqlite3").exists()

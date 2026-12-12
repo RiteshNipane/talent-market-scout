@@ -89,9 +89,16 @@ MODEL_ATTEMPTS = 2
 TIMEOUT = 60
 
 
+def offline_enabled() -> bool:
+    """Read the same offline setting for the CLI, UI and programmatic graph."""
+    load_dotenv(ROOT / ".env")
+    return os.getenv("OFFLINE") == "1"
+
+
 def missing_keys() -> list[str]:
     """Identify missing inputs without reading secret values into a run log."""
-    load_dotenv(ROOT / ".env")
+    if offline_enabled():
+        return []
     missing = [k for k in ("ADZUNA_APP_ID", "ADZUNA_APP_KEY") if not os.getenv(k)]
     if not any(os.getenv(k + "_API_KEY") for k in ("GEMINI", "GROQ", "NVIDIA")):
         missing.append("a configured model provider")

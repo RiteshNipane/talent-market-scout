@@ -1,4 +1,5 @@
 import json
+import re
 from typing import Any
 from pydantic import BaseModel
 from langchain_core.tools import BaseTool
@@ -12,6 +13,37 @@ from talent_scout.schemas import Batch, Extraction, MarketBrief, ParsedRequest, 
 from talent_scout.tools.adzuna import make_search_tool
 
 
+def replay_request(payload: dict) -> ParsedRequest:
+    """Resolve the demo markets from the supplied role, location and clarification answers."""
+    raw = payload["request"].strip()
+    answers = [pair["answer"] for pair in payload["answers"]]
+    scope = " ".join([raw, *answers]).lower()
+    role = re.split(r"\s+in\s+|,", raw, maxsplit=1, flags=re.I)[0].strip()
+    for pair in payload["answers"]:
+        if "role" in pair["question"].lower() and pair["answer"].lower() not in {"", "idk", "any"}:
+            role = re.split(r"\s+in\s+|,", pair["answer"], maxsplit=1, flags=re.I)[0].strip()
+    markets = [
+        (r"\baustin\b", "Austin, Texas", "us"),
+        (r"\b(bangalore|bengaluru)\b", "Bangalore", "in"),
+        (r"\bmarlow\b", "Marlow", "gb"),
+        (r"\btexas\b", "Texas", "us"),
+    ]
+    for pattern, location, country in markets:
+        if re.search(pattern, scope):
+            return ParsedRequest(role=role, location=location, country=country)
+    if raw.casefold() == "javascript developer":
+        return ParsedRequest(role=role, location="Marlow", country="gb")
+    return ParsedRequest(role=role)
+
+
+def replay_extraction(row: dict) -> Extraction:
+    """Use literal skill mentions in the title-filtered replay, avoiding invented measurements."""
+    text = f"{row['title']} {row['description']}"
+    vocabulary = ("JavaScript", "Python", "SQL", "Excel", "Power BI", "AWS", "PostgreSQL")
+    skills = [s for s in vocabulary if re.search(rf"\b{re.escape(s)}\b", text, re.I)]
+    return Extraction(id=row["id"], is_relevant=True, canonical_skills=skills)
+
+
 class FixtureModel:
     """Minimal adapter at the model boundary. LangGraph, ToolNode and the saver stay real."""
 
@@ -22,28 +54,17 @@ class FixtureModel:
             """Return deterministic typed fixture data."""
             payload = json.loads(messages[-1][1])
             if schema is Batch:
-                return Batch(
-                    rows=[
-                        Extraction(id=r["id"], is_relevant=True, canonical_skills=["JavaScript"])
-                        for r in payload["postings"]
-                    ]
-                )
+                return Batch(rows=[replay_extraction(row) for row in payload["postings"]])
             if schema is MarketBrief:
                 return MarketBrief.model_validate(payload["computed_brief"])
             if schema is ParsedRequest:
-                clear = "Javascript" in payload["request"] or any(
-                    "Javascript" in pair["answer"] for pair in payload["answers"]
-                )
-                return ParsedRequest(
-                    role="Javascript Developer" if clear else "engineer",
-                    location=(
-                        "Texas" if not clear and "texas" in payload["request"].lower() else "Marlow"
-                    ),
-                    country="gb",
-                    location_scope="city",
-                )
+                return replay_request(payload)
             if schema is SearchPlan:
-                return SearchPlan(title_variants=[payload["role"]], country="gb", where="Marlow")
+                return SearchPlan(
+                    title_variants=[payload["role"]],
+                    country=payload["country"],
+                    where=payload["location"],
+                )
             raise AssertionError(schema)
 
         return RunnableLambda(respond)

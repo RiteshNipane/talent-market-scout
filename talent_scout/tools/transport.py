@@ -1,5 +1,6 @@
 """Retrieve a single Adzuna search page with a bounded transport retry budget."""
 
+import json
 import logging
 import os
 from collections.abc import Callable
@@ -49,6 +50,15 @@ def retrieve(
         log["cache_hit"] = True
         return data["results"]
     if offline:
+        if (country, params["what"].casefold(), params["where"].casefold(), page) == (
+            "gb",
+            "javascript developer",
+            "marlow",
+            1,
+        ):
+            log["fixture"] = True
+            fixture = Path(__file__).resolve().parents[1] / "fixture.json"
+            return json.loads(fixture.read_text(encoding="utf8"))["results"]
         raise ValueError("No matching cached Adzuna page for this offline search.")
     auth = credentials or {key: os.getenv("ADZUNA_" + key.upper()) for key in ("app_id", "app_key")}
     if not all(auth.values()):

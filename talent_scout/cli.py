@@ -4,14 +4,13 @@ from langgraph.graph.state import CompiledStateGraph
 import json
 import logging
 import sys
-from tempfile import TemporaryDirectory
 from pathlib import Path
 from uuid import uuid4
 
 from langchain_core.callbacks import get_usage_metadata_callback
 from langgraph.types import Command
 
-from talent_scout.config import CONCURRENCY, missing_keys
+from talent_scout.config import CONCURRENCY, missing_keys, offline_enabled
 from talent_scout.graph import build_graph
 
 
@@ -42,18 +41,14 @@ def main() -> None:
     parser.add_argument(
         "--offline",
         action="store_true",
-        help="Use the published Marlow fixture and scripted model.",
+        help="Use cached postings or the historical Marlow fixture with a scripted model.",
     )
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(message)s")
-    if args.offline:
-        from .offline import FixtureModel, fixture_tool
-
-        with TemporaryDirectory() as directory:
-            graph = build_graph(model=FixtureModel(), search=fixture_tool(Path(directory)))
-            sys.stdout.write("OFFLINE DEMO | historical Marlow fixture\n")
-            result = drive(graph, args.request)
-            sys.stdout.write(result["brief_markdown"])
+    if args.offline or offline_enabled():
+        sys.stdout.write("OFFLINE REPLAY | cached postings or historical fixture, scripted model\n")
+        result = drive(build_graph(offline=True), args.request)
+        sys.stdout.write(result["brief_markdown"])
         return
     missing = missing_keys()
     if missing:
