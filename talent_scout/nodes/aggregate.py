@@ -58,8 +58,11 @@ def aggregate(state: ScoutState) -> dict:
     n = len(ledger)
     pages = state.get("fetch_log", [])
     disclosed = len(groups["disclosed"])
+    demand_stats = demand(ledger)
+    top_three = {name for name, _ in demand_stats["employers"][:3]}
+    groups["top_three"] = [r["id"] for r in ledger if r["company"] in top_three]
     stats = MarketStats(
-        **demand(ledger),
+        **demand_stats,
         role=request.get("role") or "Role unspecified",
         location=request.get("location") or "unspecified location",
         timestamp=now.isoformat(),

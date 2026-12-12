@@ -13,7 +13,7 @@ from .config import offline_enabled
 from .schemas import ParsedRequest, SearchPlan, BatchAnalysis, MarketBrief
 from .nodes.analyze_batch import analyze_batch
 from .nodes.aggregate import aggregate
-from .nodes.brief import write_brief
+from .nodes.write_brief import write_brief
 from .nodes.broaden import broaden_query
 from .nodes.clarify import clarify
 from .nodes.dedupe import normalize_dedupe

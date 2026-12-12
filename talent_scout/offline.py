@@ -18,6 +18,8 @@ from talent_scout.schemas import (
     SearchPlan,
 )
 from talent_scout.tools.adzuna import make_search_tool
+from talent_scout.brief_facts import baseline
+from talent_scout.schemas import HiringOutlook
 from talent_scout.tools.cache import reserve_evaluation_call
 
 
@@ -67,7 +69,10 @@ class FixtureModel:
                     results=[replay_extraction(row) for row in payload["postings"]],
                 )
             if schema is MarketBrief:
-                return MarketBrief.model_validate(payload["computed_brief"])
+                return baseline(
+                    payload["market_stats"],
+                    HiringOutlook.model_validate(payload["signals"]["suggested"]),
+                )
             if schema is ParsedRequest:
                 return replay_request(payload)
             if schema is SearchPlan:

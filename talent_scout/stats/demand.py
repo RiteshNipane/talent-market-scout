@@ -26,6 +26,7 @@ def demand(ledger: list[dict]) -> dict:
         "recent_pct": {d: percent(len(ids), n) for d, ids in recent.items()},
         "employers": ranked[:10],
         "employer_count": len(ranked),
+        "known_employers_n": sum(employers.values()),
         "top_employer_pct": percent(max(employers.values(), default=0), n),
         "top_three_pct": percent(sum(count for _, count in ranked[:3]), n),
     }

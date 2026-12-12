@@ -1,98 +1,86 @@
+"""Render the public MarketBrief JSON without access to a model, source, or clock."""
+
+
+def cell(value: str) -> str:
+    """Preserve Markdown table structure when source-derived text contains delimiters."""
+    return " ".join(value.splitlines()).replace("|", "\\|")
+
+
 def render(state: dict) -> dict:
-    """Render the verified report without asking a model to restate the numbers."""
-    brief, stats = state["brief"], state["market_stats"]
-    rec = brief["recommendations"]
-    lines = [f"# Hiring brief | {rec['job_title']}", "", brief["summary"], "", "## Insights", ""]
-    for insight in brief["insights"]:
-        ids = ", ".join(insight["evidence_posting_ids"]) or "none"
-        lines.append(
-            f"- {insight['text']} **{insight['confidence']} confidence** "
-            f"({insight['confidence_rationale']}) Evidence IDs: {ids}."
-        )
-
-    lines += demand_lines(stats) + recommendation_lines(rec, stats) + run_lines(brief)
-    return {"brief_markdown": "\n".join(lines) + "\n"}
-
-
-def demand_lines(stats: dict) -> list[str]:
-    """Render volume and recency with the observed denominator."""
-    return [
-        "",
-        "## Demand",
-        "",
-        f"Median posting age in days: {display(stats['median_age'])}.",
-        "Share posted in the last 7 / 14 / 30 days: "
-        + " / ".join(display(stats["recent_pct"][d], "%") for d in ("7", "14", "30"))
-        + ".",
-        "Top employers: "
-        + (", ".join(f"{k} ({v})" for k, v in stats["employers"]) or "unavailable")
-        + ".",
-        f"Largest employer share: {display(stats['top_employer_pct'], '%')}.",
-        "",
-    ]
-
-
-def recommendation_lines(rec: dict, stats: dict) -> list[str]:
-    """Pair the evidence-backed salary band with skill frequencies."""
+    """Accept a serialized brief, or the graph envelope used by older callers."""
+    brief = state.get("brief", state)
+    rec, outlook, notes = brief["recommendations"], brief["outlook"], brief["run_notes"]
     lines = [
-        "## Recommendations",
+        f"# Hiring brief | {rec['job_title']}",
         "",
-        f"Suggested job title: {rec['job_title']}.",
+        brief["summary"],
+        "",
+        "## Insights",
+        "",
+        "| Observation | Confidence | n | Basis | Example posting IDs |",
+        "|---|---|---:|---|---|",
     ]
-    band = rec["salary_band"]
-    if band:
-        lines.append(
-            f"Annual salary: {band['currency']} {band['median']:,.2f} median "
-            f"(middle 50%: {band['low']:,.2f} to {band['high']:,.2f})."
-        )
-    else:
-        lines.append("Salary band unavailable from comparable disclosed pay.")
-    lines += [
-        f"Pay disclosed: {stats['n_disclosed']} postings ({display(stats['disclosure_pct'], '%')}). "
-        f"Comparable: {stats['pay_used']}. Unparseable or mismatched: {stats['unparseable']}. "
-        f"Outliers excluded: {stats['outliers']}.",
-        "Lead the JD with: "
-        + (", ".join(rec["lead_skills"]) or "insufficient skill evidence")
-        + ".",
-        "",
-        "### Skills in posting snippets",
-        "",
-        "| Skill | Postings | Share |",
-        "|---|---:|---:|",
-    ]
-    lines += [f"| {s['name']} | {s['count']} | {s['share_pct']}% |" for s in stats["skills"]]
-    return lines
-
-
-def run_lines(brief: dict) -> list[str]:
-    """Show what the search covered and what the hiring outlook can support."""
-    notes = brief["run_notes"]
-    lines = [
+    for item in brief["insights"]:
+        fields = [
+            item["text"],
+            item["confidence"],
+            str(item["n_postings"]),
+            item["confidence_rationale"],
+            ", ".join(item["evidence_posting_ids"]) or "—",
+        ]
+        lines.append("| " + " | ".join(cell(field) for field in fields) + " |")
+    lines += recommendations(rec) + [
         "",
         "## Hiring outlook",
         "",
-        f"**{brief['outlook']['label']}**. {brief['outlook']['reason']}",
-        "",
-        "## Run notes",
-        "",
-        f"Fetched {notes['postings_fetched']} records, "
-        f"{notes['postings_unique']} unique, {notes['postings_analysed']} analysed. "
-        f"Search widenings: {notes['retries_used']}. Cache hits: {notes['cache_hits']}.",
-        "",
+        f"**{outlook['label']}**. {outlook['reason']}",
     ]
-    lines += [
-        f"- {q} Answer: {a}" for q, a in zip(notes["questions_asked"], notes["answers_given"])
-    ]
-    if notes.get("sources"):
-        sources = ", ".join(dict.fromkeys(notes["sources"]))
-        lines.append(f"- Job sources: {sources}. Live search attempts: {notes['live_calls']}.")
-    for source, remaining in notes.get("calls_remaining", {}).items():
-        lines.append(f"- {source.capitalize()} calls remaining in this workspace: {remaining}.")
-    lines += ["- " + x for x in notes["assumptions"] + notes["errors"]]
-    lines += ["", "Source: [The Adzuna API](https://www.adzuna.co.uk/)."]
+    if notes:
+        lines += run_lines(notes)
+    lines += ["", "## Evidence appendix", ""]
+    if brief.get("skill_evidence"):
+        lines += ["| Skill | Postings | Share | Example posting IDs |", "|---|---:|---:|---|"]
+        for skill in brief["skill_evidence"]:
+            ids = cell(", ".join(skill["example_posting_ids"]))
+            lines.append(
+                f"| {cell(skill['name'])} | {skill['count']} | {skill['share_pct']}% | {ids} |"
+            )
+    else:
+        lines.append("No skills with posting-level evidence.")
+    if notes and "adzuna" in notes.get("sources_used", []):
+        lines.extend(["", "Source: [The Adzuna API](https://www.adzuna.co.uk/)."])
+    return {"brief_markdown": "\n".join(lines) + "\n"}
+
+
+def recommendations(rec: dict) -> list[str]:
+    """Show unavailable pay explicitly instead of rendering a zero band."""
+    lines = ["", "## Recommendations", "", f"Suggested job title: {rec['job_title']}."]
+    band = rec["salary_band"]
+    if band:
+        lines.append(
+            f"Annual salary: {band['currency']} {band['median']:,.2f} median (middle 50%: {band['low']:,.2f} to {band['high']:,.2f})."
+        )
+    else:
+        lines.append("Salary band unavailable from comparable disclosed pay.")
+    lines.append("Lead skills: " + (", ".join(rec["lead_skills"]) or "insufficient evidence") + ".")
     return lines
 
 
-def display(value: float | int | None, suffix: str = "") -> str:
-    """Distinguish an unknown denominator from a measured zero."""
-    return "unavailable" if value is None else f"{value}{suffix}"
+def run_lines(notes: dict) -> list[str]:
+    """Show the separate search and extraction denominators and source activity."""
+    lines = [
+        "",
+        "## Run notes",
+        "",
+        f"Fetched {notes['postings_fetched']} records, {notes['postings_unique']} unique, "
+        f"{notes['postings_analysed']} analysed, {notes['postings_relevant']} relevant.",
+        f"Unanalysed after dispatch: {notes['postings_unanalysed']}. Outside analysis cap: {notes['postings_capped']}.",
+        f"Search widenings: {notes['retries_used']}. Cache hits: {notes['cache_hits']}. Live search attempts: {notes['live_calls']}.",
+        "",
+    ]
+    for q, a in zip(notes["questions_asked"], notes["answers_given"]):
+        lines.append(f"- {q} Answer: {a}")
+    for src, left in notes["calls_remaining"].items():
+        lines.append(f"- {src.capitalize()} calls remaining in this workspace: {left}.")
+    lines += ["- " + note for note in notes["assumptions"] + notes["errors"]]
+    return lines

@@ -75,6 +75,8 @@ SKILL_SIMILARITY = 94
 TITLE_SIMILARITY = 93
 SNIPPET_SIMILARITY = 95
 # Candidate signals for the demand-side outlook; these are interview heuristics.
+# A majority of senior/lead roles can make a low-volume search specialised.
+SENIOR_DOMINANCE = 0.5
 STRONG_WEEKLY_SHARE = 50
 SLOW_WEEKLY_SHARE = 25
 BROAD_EMPLOYER_SHARE = 50

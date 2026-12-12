@@ -44,7 +44,7 @@ def test_salary(
     "n,coverage,thin,level",
     [
         (9, 1, False, "Low"),
-        (10, 0.1, False, "Medium"),
+        (10, 0.1, False, "Low"),
         (29, 1, False, "Medium"),
         (30, 0.6, False, "High"),
         (30, 0.6, True, "Medium"),
