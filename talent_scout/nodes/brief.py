@@ -11,16 +11,23 @@ def write_brief(state: ScoutState, config: RunnableConfig, model: Runnable) -> d
     """Give the writer computed evidence, then fill every count from authoritative rows."""
     stats = state["market_stats"]
     truth = baseline(stats)
-    payload = {"computed_brief": truth.model_dump(exclude_none=True),
-               "indicators": {k:v for k,v in stats.items() if k!="ledger"},
-               "allowed_titles": [stats["role"], *stats["allowed_titles"]]}
+    payload = {
+        "computed_brief": truth.model_dump(exclude_none=True),
+        "indicators": {k: v for k, v in stats.items() if k != "ledger"},
+        "allowed_titles": [stats["role"], *stats["allowed_titles"]],
+    }
     notes = list(state["run_notes"])
     receipts = []
     try:
-        draft, receipt = structured(model, MarketBrief, "Write a 2-3 sentence summary, then volume, pay "
+        draft, receipt = structured(
+            model,
+            MarketBrief,
+            "Write a 2-3 sentence summary, then volume, pay "
             "and skill insights in that order. Keep each field's computed numbers and units. "
             "Choose a supported title and give the computed demand-side outlook in one line. "
-            "Leave metadata and run_notes null. Use only the supplied statistics.", payload)
+            "Leave metadata and run_notes null. Use only the supplied statistics.",
+            payload,
+        )
         receipts.append(receipt)
         truth.summary = draft.summary
         truth.outlook = draft.outlook
@@ -28,12 +35,18 @@ def write_brief(state: ScoutState, config: RunnableConfig, model: Runnable) -> d
         for authoritative, prose in zip(truth.insights, draft.insights, strict=True):
             authoritative.text = prose.text
     except Exception as exc:
-        notes.append(f"Writer exhausted its available providers ({type(exc).__name__}). Used the deterministic brief.")
+        notes.append(
+            f"Writer exhausted its available providers ({type(exc).__name__}). Used the deterministic brief."
+        )
     truth.run_notes = report_notes(state, notes)
     truth.metadata = report_metadata(state, config, receipts)
     brief = truth.model_dump()
-    return {"brief": brief, "brief_json": truth.model_dump_json(), "model_calls": receipts,
-            **render({"brief": brief, "market_stats": stats})}
+    return {
+        "brief": brief,
+        "brief_json": truth.model_dump_json(),
+        "model_calls": receipts,
+        **render({"brief": brief, "market_stats": stats}),
+    }
 
 
 def report_notes(state: ScoutState, notes: list[str]) -> RunNotes:
@@ -50,6 +63,7 @@ def report_notes(state: ScoutState, notes: list[str]) -> RunNotes:
         cache_hits=sum(p["cache_hit"] for p in state["fetch_log"]),
         errors=state["errors"],
     )
+
 
 def report_metadata(state: ScoutState, config: RunnableConfig, receipts: list[dict]) -> Metadata:
     """Record every distinct serving model per node, including parallel fallback workers."""

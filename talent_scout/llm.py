@@ -1,4 +1,5 @@
 """Prepare each provider independently, then chain compatible runnables."""
+
 import json
 import logging
 import os
@@ -35,7 +36,7 @@ def candidates(node: str) -> list[tuple[str, str, Any]]:
     """Build configured providers in preference order; model IDs come from the environment."""
     load_dotenv(ROOT / ".env")
     result = []
-    for provider, adapter in [("gemini","google_genai"),("groq","groq"),("nvidia","openai")]:
+    for provider, adapter in [("gemini", "google_genai"), ("groq", "groq"), ("nvidia", "openai")]:
         key = os.getenv(provider.upper() + "_API_KEY")
         if not key:
             continue
@@ -43,9 +44,21 @@ def candidates(node: str) -> list[tuple[str, str, Any]]:
         model = os.getenv(variable)
         if not model:
             raise ValueError(f"Missing {variable}. Check the per-node model configuration.")
-        options = {"base_url": "https://integrate.api.nvidia.com/v1", "use_responses_api": False} if provider == "nvidia" else {}
-        chat = init_chat_model(model, model_provider=adapter, api_key=key, max_tokens=TOKEN_LIMIT[node],
-                    max_retries=0, timeout=TIMEOUT, rate_limiter=limiter(provider), **options)
+        options = (
+            {"base_url": "https://integrate.api.nvidia.com/v1", "use_responses_api": False}
+            if provider == "nvidia"
+            else {}
+        )
+        chat = init_chat_model(
+            model,
+            model_provider=adapter,
+            api_key=key,
+            max_tokens=TOKEN_LIMIT[node],
+            max_retries=0,
+            timeout=TIMEOUT,
+            rate_limiter=limiter(provider),
+            **options,
+        )
         result.append((provider, model, chat))
     return result
 
@@ -53,21 +66,28 @@ def candidates(node: str) -> list[tuple[str, str, Any]]:
 def rate_limited(exc: BaseException) -> bool:
     """Recognize HTTP and Google SDK quota errors without logging sensitive messages."""
     status = getattr(exc, "status_code", None) or getattr(exc, "code", None)
-    return status == 429 or getattr(getattr(exc,"response",None),"status_code",None) == 429
+    return status == 429 or getattr(getattr(exc, "response", None), "status_code", None) == 429
 
 
-def invoke_provider(messages: list, *, bound: Runnable, receipt: dict, schema: type[BaseModel] | None) -> tuple[Any, dict]:
+def invoke_provider(
+    messages: list, *, bound: Runnable, receipt: dict, schema: type[BaseModel] | None
+) -> tuple[Any, dict]:
     """Retry quota errors briefly, then let the next bound provider handle failure."""
-    retry = Retrying(stop=stop_after_attempt(MODEL_ATTEMPTS), wait=wait_exponential(max=4),
-                     retry=retry_if_exception(rate_limited), reraise=True)
+    retry = Retrying(
+        stop=stop_after_attempt(MODEL_ATTEMPTS),
+        wait=wait_exponential(max=4),
+        retry=retry_if_exception(rate_limited),
+        reraise=True,
+    )
     with _batch_slots if receipt["node"] == "analyze_batch" else nullcontext():
         value = checked_output(messages, bound, receipt["node"], schema, retry)
     logger.info("%s served by %s/%s", receipt["node"], receipt["provider"], receipt["model"])
     return value, receipt
 
 
-def checked_output(messages: list, bound: Runnable, node: str, schema: type[BaseModel] | None,
-                   retry: Retrying) -> Any:
+def checked_output(
+    messages: list, bound: Runnable, node: str, schema: type[BaseModel] | None, retry: Retrying
+) -> Any:
     """Give this provider one correction before the enclosing runnable tries its fallback."""
     original = messages
     for attempt in range(2):
@@ -82,25 +102,42 @@ def checked_output(messages: list, bound: Runnable, node: str, schema: type[Base
             if attempt or not schema:
                 raise
             cause = str(exc)[:140] if type(exc) is ValueError else type(exc).__name__
-            messages = [("system", original[0][1] + f" Previous output failed: {cause}. Correct it."),
-                        original[-1]]
+            messages = [
+                ("system", original[0][1] + f" Previous output failed: {cause}. Correct it."),
+                original[-1],
+            ]
 
 
-def get_model(node: str, *, schema: type[BaseModel] | None = None, tools: list | None = None,
-              providers: Sequence[tuple[str, str, Any]] | None = None) -> Runnable:
+def get_model(
+    node: str,
+    *,
+    schema: type[BaseModel] | None = None,
+    tools: list | None = None,
+    providers: Sequence[tuple[str, str, Any]] | None = None,
+) -> Runnable:
     """Bind each model's schema or tools before with_fallbacks hides adapter methods."""
     chain = []
     for provider, name, chat in candidates(node) if providers is None else providers:
-        options = {"method": "function_calling"} if provider == "nvidia" and isinstance(chat, BaseChatModel) else {}
+        options = (
+            {"method": "function_calling"}
+            if provider == "nvidia" and isinstance(chat, BaseChatModel)
+            else {}
+        )
         bound = chat.bind_tools(tools) if tools else chat.with_structured_output(schema, **options)
         receipt = {"node": node, "provider": provider, "model": name}
-        chain.append(RunnableLambda(partial(invoke_provider, bound=bound, receipt=receipt, schema=schema)))
+        chain.append(
+            RunnableLambda(partial(invoke_provider, bound=bound, receipt=receipt, schema=schema))
+        )
     if not chain:
         raise ValueError("No configured model provider. Use --offline for the fixture walkthrough.")
     return chain[0].with_fallbacks(chain[1:])
 
 
-def structured(model: Runnable, schema: type[BaseModel], instruction: str, data: dict) -> tuple[Any, dict]:
+def structured(
+    model: Runnable, schema: type[BaseModel], instruction: str, data: dict
+) -> tuple[Any, dict]:
     """Keep untrusted request or posting data in the user message."""
-    value, receipt = model.invoke([("system", instruction), ("human", json.dumps(data, ensure_ascii=False))])
+    value, receipt = model.invoke(
+        [("system", instruction), ("human", json.dumps(data, ensure_ascii=False))]
+    )
     return schema.model_validate(value), receipt

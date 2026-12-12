@@ -33,7 +33,6 @@ class ScoutState(TypedDict, total=False):
     thin_data marks limited coverage. plan_edits contains approved overrides.
     brief_json is the export. model_calls appends actual provider/model receipts.
     add_messages reconciles message IDs across steps; each round clears its old dialogue.
-    fetch_stopped ends search after missing scope or a model outage.
     """
 
     user_id: str

@@ -1,7 +1,8 @@
 """Build a deterministic evidence row for each successfully analysed posting."""
+
 from datetime import date, datetime, timezone
 from rapidfuzz import fuzz, process
-from .config import MAX_ANALYSED
+from .config import MAX_ANALYSED, SKILL_SIMILARITY
 from .compensation import annual_pay
 
 ALIASES = {
@@ -27,7 +28,9 @@ def skill_name(name: str) -> str:
     if key in ALIASES:
         return ALIASES[key]
     if len(key) >= 7:
-        match = process.extractOne(key, ALIASES.keys(), scorer=fuzz.ratio, score_cutoff=94)
+        match = process.extractOne(
+            key, ALIASES.keys(), scorer=fuzz.ratio, score_cutoff=SKILL_SIMILARITY
+        )
         if match:
             return ALIASES[match[0]]
     return key
@@ -41,7 +44,6 @@ def age_days(created: str, today: date) -> int | None:
         return age if age >= 0 else None
     except (ValueError, OverflowError):
         return None
-
 
 
 def build_ledger(state: dict, local: str, factor: float, now: datetime) -> list[dict]:

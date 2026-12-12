@@ -1,4 +1,7 @@
 import json
+import hmac
+import os
+from dotenv import load_dotenv
 import sys
 from pathlib import Path
 from uuid import uuid4
@@ -11,10 +14,11 @@ from langgraph.types import Command
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from talent_scout.graph import build_graph
 from talent_scout.schemas import SearchPlan
-from talent_scout.config import missing_keys
+from talent_scout.config import ROOT, CONCURRENCY, missing_keys
 
 
-def advance(command):
+def advance(command: Command | dict) -> None:
+    """Stream a single interaction, preserving the same thread through each pause."""
     graph = st.session_state.graph
     with st.status("Running search", expanded=True) as status:
         try:
@@ -34,9 +38,25 @@ def advance(command):
     st.rerun()
 
 
-def main():
+def authorized() -> bool:
+    """Require a password on a hosted instance before a graph can spend quota."""
+    load_dotenv(ROOT / ".env")
+    password = os.getenv("SCOUT_UI_PASSWORD", "")
+    if not password:
+        if os.getenv("SCOUT_HOSTED") == "1":
+            st.error("Set SCOUT_UI_PASSWORD in the host environment.")
+            return False
+        return True
+    supplied = st.text_input("Access password", type="password")
+    return hmac.compare_digest(password.encode(), supplied.encode())
+
+
+def main() -> None:
+    """Render intake, review, or results from the current graph snapshot."""
     st.set_page_config(page_title="Talent Market Scout")
     st.title("Talent Market Scout")
+    if not authorized():
+        return
     if st.button("New request"):
         for key in ("graph", "config", "usage"):
             st.session_state.pop(key, None)
@@ -53,7 +73,7 @@ def main():
             st.session_state.graph = build_graph()
             st.session_state.config = {
                 "configurable": {"thread_id": uuid4().hex},
-                "max_concurrency": 3,
+                "max_concurrency": CONCURRENCY,
                 "recursion_limit": 150,
             }
             st.session_state.usage = []

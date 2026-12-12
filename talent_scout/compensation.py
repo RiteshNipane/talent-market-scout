@@ -1,6 +1,9 @@
 """Comparable salary observations and annual pay bands."""
+
 import math
 import os
+from . import config as cfg
+
 
 def percentile(values: list[float], fraction: float) -> float:
     """Linearly interpolate between sorted salary observations."""
@@ -25,19 +28,22 @@ def annual_pay(row: dict, extracted: dict, local_currency: str) -> tuple[float |
     period = extracted["pay_period_hint"]
     if period == "unknown":
         # Small ambiguous numbers could be hourly, daily or monthly; avoid guessing.
-        if midpoint < (150000 if local_currency == "INR" else 15000):
+        if midpoint < cfg.ANNUAL_FLOOR.get(local_currency, cfg.ANNUAL_FLOOR["default"]):
             return None, "unparseable"
         period = "annual"
-    if period == "hourly" and midpoint > (10000 if local_currency == "INR" else 1000):
+    if period == "hourly" and midpoint > cfg.HOURLY_CEILING.get(
+        local_currency, cfg.HOURLY_CEILING["default"]
+    ):
         return None, "unparseable"
-    if period == "monthly" and midpoint > (2000000 if local_currency == "INR" else 100000):
+    if period == "monthly" and midpoint > cfg.MONTHLY_CEILING.get(
+        local_currency, cfg.MONTHLY_CEILING["default"]
+    ):
         return None, "unparseable"
-    factor = {"annual": 1, "monthly": 12, "hourly": 2080}.get(period)
+    factor = {"annual": 1, "monthly": 12, "hourly": cfg.HOURS_PER_YEAR}.get(period)
     return (midpoint * factor, period) if factor else (None, "unparseable")
 
 
-
-def conversion(local: str, requested: str, notes: list[str]) -> tuple[str,float]:
+def conversion(local: str, requested: str, notes: list[str]) -> tuple[str, float]:
     """Convert only on explicit request with a configured, auditable multiplier."""
     factor = 1.0
     if requested != local:
@@ -60,7 +66,11 @@ def pay_band(ledger: list[dict], requested: str) -> tuple[dict | None, int]:
         width = q3 - q1
         for row in ledger:
             pay = row["annual_pay"]
-            if pay is not None and width > 0 and not q1 - 1.5 * width <= pay <= q3 + 1.5 * width:
+            if (
+                pay is not None
+                and width > 0
+                and not q1 - cfg.IQR_FENCE * width <= pay <= q3 + cfg.IQR_FENCE * width
+            ):
                 row["pay_status"] = "outlier"
     used = [
         r["annual_pay"]
@@ -76,4 +86,4 @@ def pay_band(ledger: list[dict], requested: str) -> tuple[dict | None, int]:
             )
         )
         band.update(currency=requested, period="annual")
-    return band,len(used)
+    return band, len(used)

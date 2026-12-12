@@ -25,5 +25,7 @@ def route_after_dedupe(state: ScoutState) -> str | list[Send]:
         return "aggregate"
     scope = {**state["parsed_request"], "title_variants": plan["title_variants"]}
     selected = rows[:MAX_ANALYSED]
-    return [Send("analyze_batch", {"scope": scope, "rows": selected[i:i+BATCH_SIZE]})
-            for i in range(0, len(selected), BATCH_SIZE)]
+    return [
+        Send("analyze_batch", {"scope": scope, "rows": selected[i : i + BATCH_SIZE]})
+        for i in range(0, len(selected), BATCH_SIZE)
+    ]

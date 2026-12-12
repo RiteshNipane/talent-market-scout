@@ -40,7 +40,8 @@ def test_pause_resume(tmp_path, answer, expected):
 @pytest.mark.parametrize("status", [429, 503, "timeout"])
 def test_source_failure_is_data(tmp_path, status):
     state = drive(
-        build_graph(model=FixtureModel(), search=fixture_tool(tmp_path, status)), "Javascript Developer"
+        build_graph(model=FixtureModel(), search=fixture_tool(tmp_path, status)),
+        "Javascript Developer",
     )
     assert state["errors"] and state["relevant"] == []
     assert state["fetch_log"][0]["http_attempts"] == 3

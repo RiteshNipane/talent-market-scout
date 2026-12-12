@@ -61,7 +61,10 @@ def test_ui_through_both_pauses(tmp_path, monkeypatch):
 def test_transport_exhaustion_completes_bounded_widening(tmp_path, monkeypatch):
     monkeypatch.setenv("ADZUNA_APP_ID", "offline")
     monkeypatch.setenv("ADZUNA_APP_KEY", "offline")
-    state = drive(build_graph(model=FixtureModel(), search=fixture_tool(tmp_path, 429)), "Javascript Developer")
+    state = drive(
+        build_graph(model=FixtureModel(), search=fixture_tool(tmp_path, 429)),
+        "Javascript Developer",
+    )
     assert len(state["fetch_log"]) == 3
     assert state["brief"]["run_notes"]["errors"]
     assert state["brief"]["recommendations"]["salary_band"] is None
@@ -71,13 +74,26 @@ def test_provider_outage_finishes_without_inventing_scope(tmp_path):
     class Unavailable(FixtureModel):
         def with_structured_output(self, schema):
             from langchain_core.runnables import RunnableLambda
+
             def fail(_):
                 raise TimeoutError
+
             return RunnableLambda(fail)
 
     result = drive(
-        build_graph(model=Unavailable(), search=fixture_tool(tmp_path)), "engineer", ask=lambda _: "idk"
+        build_graph(model=Unavailable(), search=fixture_tool(tmp_path)),
+        "engineer",
+        ask=lambda _: "idk",
     )
     assert not result["fetch_log"]
     assert result["brief"]["run_notes"]["postings_analysed"] == 0
     assert result["brief"]["run_notes"]["errors"]
+
+
+def test_hosted_ui_requires_password(monkeypatch) -> None:
+    """Missing hosting credentials must block even the first model call."""
+    monkeypatch.setenv("SCOUT_HOSTED", "1")
+    monkeypatch.setenv("SCOUT_UI_PASSWORD", "")
+    path = Path(__file__).parents[1] / "app/streamlit_app.py"
+    app = AppTest.from_file(str(path)).run()
+    assert app.error and not app.text_area

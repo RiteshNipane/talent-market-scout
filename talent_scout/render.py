@@ -1,7 +1,7 @@
-def render(state):
+def render(state: dict) -> dict:
+    """Render the verified report without asking a model to restate the numbers."""
     brief, stats = state["brief"], state["market_stats"]
     rec = brief["recommendations"]
-    notes = brief["run_notes"]
     lines = [f"# Hiring brief | {rec['job_title']}", "", brief["summary"], "", "## Insights", ""]
     for insight in brief["insights"]:
         ids = ", ".join(insight["evidence_posting_ids"]) or "none"
@@ -9,7 +9,14 @@ def render(state):
             f"- {insight['text']} **{insight['confidence']} confidence** "
             f"({insight['confidence_rationale']}) Evidence IDs: {ids}."
         )
-    lines += [
+
+    lines += demand_lines(stats) + recommendation_lines(rec, stats) + run_lines(brief)
+    return {"brief_markdown": "\n".join(lines) + "\n"}
+
+
+def demand_lines(stats: dict) -> list[str]:
+    """Render volume and recency with the observed denominator."""
+    return [
         "",
         "## Demand",
         "",
@@ -22,6 +29,12 @@ def render(state):
         + ".",
         f"Largest employer share: {display(stats['top_employer_pct'], '%')}.",
         "",
+    ]
+
+
+def recommendation_lines(rec: dict, stats: dict) -> list[str]:
+    """Pair the evidence-backed salary band with skill frequencies."""
+    lines = [
         "## Recommendations",
         "",
         f"Suggested job title: {rec['job_title']}.",
@@ -48,7 +61,13 @@ def render(state):
         "|---|---:|---:|",
     ]
     lines += [f"| {s['name']} | {s['count']} | {s['share_pct']}% |" for s in stats["skills"]]
-    lines += [
+    return lines
+
+
+def run_lines(brief: dict) -> list[str]:
+    """Show what the search covered and what the hiring outlook can support."""
+    notes = brief["run_notes"]
+    lines = [
         "",
         "## Hiring outlook",
         "",
@@ -65,9 +84,10 @@ def render(state):
         f"- {q} Answer: {a}" for q, a in zip(notes["questions_asked"], notes["answers_given"])
     ]
     lines += ["- " + x for x in notes["assumptions"] + notes["errors"]]
-    lines += ["", "Source: [Adzuna job advertisements](https://www.adzuna.com/)."]
-    return {"brief_markdown": "\n".join(lines) + "\n"}
+    lines += ["", "Source: [The Adzuna API](https://www.adzuna.co.uk/)."]
+    return lines
 
 
-def display(value, suffix=""):
+def display(value: float | int | None, suffix: str = "") -> str:
+    """Distinguish an unknown denominator from a measured zero."""
     return "unavailable" if value is None else f"{value}{suffix}"

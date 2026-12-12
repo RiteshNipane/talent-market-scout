@@ -134,7 +134,9 @@ def test_graph_fanout_and_cap(tmp_path, monkeypatch, n, expected):
     assert len(state["batch_analyses"]) == min(n + 1, 500)
     assert state["retry_count"] == 0
     assert len(route_after_dedupe(state)) == (expected + 39) // 40
-    assert all(job.arg['scope']['role'] == 'Javascript Developer' for job in route_after_dedupe(state))
+    assert all(
+        job.arg["scope"]["role"] == "Javascript Developer" for job in route_after_dedupe(state)
+    )
     assert len(state["market_stats"]["ledger"]) == min(n + 1, 500)
     assert MarketBrief.model_validate(state["brief"]).metadata.run_id == "large"
 

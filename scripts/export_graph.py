@@ -1,4 +1,5 @@
 """Export the compiled workflow without accessing a live provider."""
+
 from pathlib import Path
 from talent_scout.graph import build_graph
 from talent_scout.offline import FixtureModel

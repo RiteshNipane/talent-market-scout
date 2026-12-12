@@ -10,57 +10,72 @@ from tests.fakes import FixtureModel, fixture_tool
 @pytest.mark.parametrize("text", ["Engineer, Texas", "Manager", "Developer, India"])
 def test_guard_overrides_false_clear(text: str, tmp_path) -> None:
     """A model's invented domain or city must never erase literal ambiguity."""
+
     class Guess(FixtureModel):
         def with_structured_output(self, schema):
             if schema is ParsedRequest:
-                return RunnableLambda(lambda _: ParsedRequest(role="Product Designer",location="Boston",country="us"))
+                return RunnableLambda(
+                    lambda _: ParsedRequest(
+                        role="Product Designer", location="Boston", country="us"
+                    )
+                )
             return super().with_structured_output(schema)
+
     graph = build_graph(model=Guess(), search=fixture_tool(tmp_path))
-    state = graph.invoke({"raw_request": text},{"configurable":{"thread_id":"guard"}})
+    state = graph.invoke({"raw_request": text}, {"configurable": {"thread_id": "guard"}})
     assert state["__interrupt__"] and state["needs_clarification"]
     assert not state["fetch_log"]
 
 
-@pytest.mark.parametrize("method",["tools","schema"])
+@pytest.mark.parametrize("method", ["tools", "schema"])
 def test_bind_before_fallback(method: str) -> None:
     """Every fallback receives its own schema binding before the primary executes."""
     events = []
+
     class Adapter:
         def __init__(self, index):
             self.index = index
 
         def bind(self, _):
             events.append(("bind", self.index))
+
             def invoke(_):
                 events.append(("call", self.index))
                 if self.index < 2:
                     raise TimeoutError
                 return ParsedRequest(role="Data Analyst")
+
             return RunnableLambda(invoke)
 
         bind_tools = bind
         with_structured_output = bind
-    providers = [(name,"test",Adapter(i)) for i,name in enumerate(("gemini","groq","nvidia"))]
-    options = {"schema": ParsedRequest} if method == "schema" else {"tools":["fake"]}
-    _, receipt = get_model("intake",providers=providers,**options).invoke([])
-    assert events == [(action,i) for action in ("bind","call") for i in range(3)]
+
+    providers = [(name, "test", Adapter(i)) for i, name in enumerate(("gemini", "groq", "nvidia"))]
+    options = {"schema": ParsedRequest} if method == "schema" else {"tools": ["fake"]}
+    _, receipt = get_model("intake", providers=providers, **options).invoke([])
+    assert events == [(action, i) for action in ("bind", "call") for i in range(3)]
     assert receipt["provider"] == "nvidia"
 
 
 def test_empty_retry_order() -> None:
     """Empty input first widens twice, then reaches aggregation with no Send."""
-    state = {"relevant":[],"search_plan":{"min_relevant":5}}
-    assert [route_after_dedupe(state | {"retry_count":i}) for i in range(3)] == [
-        "broaden_query","broaden_query","aggregate"]
+    state = {"relevant": [], "search_plan": {"min_relevant": 5}}
+    assert [route_after_dedupe(state | {"retry_count": i}) for i in range(3)] == [
+        "broaden_query",
+        "broaden_query",
+        "aggregate",
+    ]
+
 
 def test_two_inconclusive_rounds_end_in_assumptions(tmp_path) -> None:
     """A specific-looking reply that still leaves ambiguity cannot create an endless loop."""
     from langgraph.types import Command
+
     graph = build_graph(model=FixtureModel(), search=fixture_tool(tmp_path))
-    config = {"configurable":{"thread_id":"two"}, "recursion_limit":150}
-    start = graph.invoke({"raw_request":"Manager"}, config)
+    config = {"configurable": {"thread_id": "two"}, "recursion_limit": 150}
+    start = graph.invoke({"raw_request": "Manager"}, config)
     assert start["__interrupt__"]
-    second = graph.invoke(Command(resume=["a position","some place"]), config)
+    second = graph.invoke(Command(resume=["a position", "some place"]), config)
     assert second["__interrupt__"][0].value["round"] == 2
     end = graph.invoke(Command(resume=["a different position"]), config)
     assert end["clarification_rounds"] == 2 and not end["needs_clarification"]
@@ -71,16 +86,29 @@ def test_tool_budget_and_artifact_split(tmp_path) -> None:
     """Even an agent that keeps requesting pages stops at six per search round."""
     from langchain_core.messages import AIMessage, ToolMessage
     from talent_scout.config import MAX_CALLS
+
     class Persistent(FixtureModel):
         def bind_tools(self, tools):
             def choose(history):
                 page = 1 + sum(isinstance(m, ToolMessage) for m in history)
-                return AIMessage(content="",tool_calls=[{"id":f"p{page}", "name":"search_jobs",
-                                 "args":{"title":"Javascript Developer","page":page}}])
+                return AIMessage(
+                    content="",
+                    tool_calls=[
+                        {
+                            "id": f"p{page}",
+                            "name": "search_jobs",
+                            "args": {"title": "Javascript Developer", "page": page},
+                        }
+                    ],
+                )
+
             return RunnableLambda(choose)
+
     graph = build_graph(model=Persistent(), search=fixture_tool(tmp_path))
-    state = graph.invoke({"raw_request":"Javascript Developer"}, {
-        "configurable":{"thread_id":"budget"}, "recursion_limit":150})
+    state = graph.invoke(
+        {"raw_request": "Javascript Developer"},
+        {"configurable": {"thread_id": "budget"}, "recursion_limit": 150},
+    )
     assert state["tool_calls_this_round"] == MAX_CALLS
     assert len(state["fetch_log"]) == MAX_CALLS * 3
     assert len(state["postings"]) == 1
@@ -93,5 +121,6 @@ def test_tool_budget_and_artifact_split(tmp_path) -> None:
 def test_id_reducer_replay_is_idempotent() -> None:
     """Checkpoint replay or overlapping pages cannot increase the count of the same ID."""
     from talent_scout.state import merge_postings
-    rows = [{"id":"A"},{"id":"B"}]
+
+    rows = [{"id": "A"}, {"id": "B"}]
     assert merge_postings(rows, rows) == rows

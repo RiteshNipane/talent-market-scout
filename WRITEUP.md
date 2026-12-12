@@ -4,7 +4,7 @@ A hiring manager can use job advertisements to see which employers are recruitin
 
 ### Architecture
 
-A typed LangGraph state carries the hiring request, search scope, postings, audit trail and report. Structured model calls translate the request into a search plan and extract skills and pay hints from snippets. A model bound to the search tool selects a title and page. The tool returns counts and example titles in the conversation and keeps full records in an artifact. This allows a second tool call to use the previous result without repeating every description in the prompt.
+A typed LangGraph state carries the hiring request, search scope, postings, audit trail and report. Structured model calls translate the request into a search plan and extract skills and pay hints from snippets. Each provider binds its own search tool before fallback. The successful provider and model are recorded for each node. The tool-using model selects a title and page. The tool returns counts and example titles in the conversation and keeps full records in an artifact. This allows a second tool call to use the previous result without repeating every description in the prompt.
 
 Python merges IDs, filters near duplicates and computes each statistic. A conditional edge widens a thin search at most twice. Parallel workers receive batches of 40 records and the reducer appends their results. Aggregation re-joins by posting ID, so completion order cannot change the selection. The report includes a ledger so a reviewer can reproduce a pay band or skill share.
 
@@ -18,4 +18,4 @@ A simulated 429 exhausted the HTTP attempts. The graph recorded the error and pr
 
 ### Next evaluation
 
-Inspect the Bangalore and Texas evidence IDs against the fetched records. Hand-label a small set of titles and skills, compare model extractions with those labels and review pay exclusions independently. Measure how many new relevant records each widening contributes. A production service would also need durable checkpoints and shared quota enforcement.
+Inspect the Bangalore and Texas evidence IDs against the fetched records. Hand-label a small set of titles and skills, compare model extractions with those labels and review pay exclusions independently. Measure how many new relevant records each widening contributes. A production service would also need durable checkpoints and quota enforcement across hosts.

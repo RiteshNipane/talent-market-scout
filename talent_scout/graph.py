@@ -25,19 +25,30 @@ from .state import ScoutState
 from .tools.adzuna import make_search_tool
 
 
-def build_graph(checkpointer: BaseCheckpointSaver | None = None, require_plan_approval: bool = False,
-                *, model: Any = None, search: BaseTool | None = None) -> CompiledStateGraph:
+def build_graph(
+    checkpointer: BaseCheckpointSaver | None = None,
+    require_plan_approval: bool = False,
+    *,
+    model: Any = None,
+    search: BaseTool | None = None,
+) -> CompiledStateGraph:
     """Compile a resumable graph; offline callers replace only external boundaries."""
     providers = [("fixture", "recorded-demo", model)] if model is not None else None
     search = search or make_search_tool()
     builder = StateGraph(ScoutState)
-    for name, node, schema in [("intake", intake, ParsedRequest), ("plan_search", plan_search, SearchPlan),
-            ("analyze_batch", analyze_batch, Batch), ("write_brief", write_brief, MarketBrief)]:
+    for name, node, schema in [
+        ("intake", intake, ParsedRequest),
+        ("plan_search", plan_search, SearchPlan),
+        ("analyze_batch", analyze_batch, Batch),
+        ("write_brief", write_brief, MarketBrief),
+    ]:
         bound = get_model(name, schema=schema, providers=providers)
         builder.add_node(name, partial(node, model=bound))
     agent = get_model("fetch_agent", tools=[search], providers=providers)
     builder.add_node("fetch_agent", partial(fetch_agent, bound=agent))
-    builder.add_node("fetch_tools", ToolNode([search], handle_tool_errors="Invalid search arguments."))
+    builder.add_node(
+        "fetch_tools", ToolNode([search], handle_tool_errors="Invalid search arguments.")
+    )
     builder.add_node("clarify", clarify)
     builder.add_node("approve_plan", partial(approve_plan, required=require_plan_approval))
     builder.add_node("normalize_dedupe", normalize_dedupe)
@@ -54,9 +65,13 @@ def add_edges(builder: StateGraph) -> None:
     builder.add_edge("clarify", "intake")
     builder.add_edge("plan_search", "approve_plan")
     builder.add_edge("approve_plan", "fetch_agent")
-    builder.add_conditional_edges("fetch_agent", route_tool_call, ["fetch_tools","normalize_dedupe"])
+    builder.add_conditional_edges(
+        "fetch_agent", route_tool_call, ["fetch_tools", "normalize_dedupe"]
+    )
     builder.add_edge("fetch_tools", "fetch_agent")
-    builder.add_conditional_edges("normalize_dedupe", route_after_dedupe, ["broaden_query","analyze_batch","aggregate"])
+    builder.add_conditional_edges(
+        "normalize_dedupe", route_after_dedupe, ["broaden_query", "analyze_batch", "aggregate"]
+    )
     builder.add_edge("broaden_query", "fetch_agent")
     builder.add_edge("analyze_batch", "aggregate")
     builder.add_edge("aggregate", "write_brief")

@@ -1,4 +1,6 @@
 import argparse
+from collections.abc import Callable
+from langgraph.graph.state import CompiledStateGraph
 import json
 import logging
 import sys
@@ -13,13 +15,14 @@ from talent_scout.config import CONCURRENCY, missing_keys
 from talent_scout.graph import build_graph
 
 
-def drive(graph, request, ask=input):
+def drive(graph: CompiledStateGraph, request: str, ask: Callable[[str], str] = input) -> dict:
+    """Resume every clarification on the thread that asked the questions."""
     config = {
         "configurable": {"thread_id": uuid4().hex},
         "recursion_limit": 150,
         "max_concurrency": CONCURRENCY,
     }
-    command = {"raw_request": request, "user_id":"cli"}
+    command = {"raw_request": request, "user_id": "cli"}
     while True:
         for update in graph.stream(command, config, stream_mode="updates"):
             for name in update:
@@ -32,14 +35,20 @@ def drive(graph, request, ask=input):
         command = Command(resume=[ask(q + " ") for q in pause["questions"]])
 
 
-def main():
+def main() -> None:
+    """Run a live request or a clearly labelled historical example."""
     parser = argparse.ArgumentParser(description="Scout hiring demand from Adzuna postings.")
     parser.add_argument("request")
-    parser.add_argument("--offline", action="store_true", help="Use the published Marlow fixture and scripted model.")
+    parser.add_argument(
+        "--offline",
+        action="store_true",
+        help="Use the published Marlow fixture and scripted model.",
+    )
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(message)s")
     if args.offline:
         from .offline import FixtureModel, fixture_tool
+
         with TemporaryDirectory() as directory:
             graph = build_graph(model=FixtureModel(), search=fixture_tool(Path(directory)))
             sys.stdout.write("OFFLINE DEMO | historical Marlow fixture\n")
@@ -50,16 +59,24 @@ def main():
     if missing:
         parser.exit(2, "Set these variables in .env: " + ", ".join(missing) + "\n")
     with get_usage_metadata_callback() as usage:
-        result = drive(build_graph(), args.request)
+        try:
+            result = drive(build_graph(), args.request)
+        except ValueError as exc:
+            parser.exit(2, f"Cannot start Scout: {exc}\n")
     folder = Path("runs") / result["brief"]["metadata"]["run_id"]
     save_run(folder, result, usage.usage_metadata)
     sys.stdout.write(result["brief_markdown"])
     logging.info("Saved report and evidence in %s", folder)
 
 
-def save_run(folder, state, usage):
+def save_run(folder: Path, state: dict, usage: dict) -> None:
+    """Write a report and its audit evidence together under the caller-selected run folder."""
     folder.mkdir(parents=True, exist_ok=True)
-    report = state["brief"] | {"market_stats": state["market_stats"], "token_usage": usage}
+    report = state["brief"] | {
+        "market_stats": state["market_stats"],
+        "token_usage": usage,
+        "model_calls": state["model_calls"],
+    }
     (folder / "brief.json").write_text(
         json.dumps(report, indent=2, ensure_ascii=False), encoding="utf8"
     )

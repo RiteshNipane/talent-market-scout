@@ -22,6 +22,20 @@ def aggregate(state: ScoutState) -> dict:
     ledger = build_ledger(state, local, factor, now)
     n = len(ledger)
     band, used_count = pay_band(ledger, requested)
+    stats = summarize(ledger, state, band, used_count, now)
+    if stats["thin"]:
+        notes.append(f"Thin data: {n} analysed against the minimum of {plan['min_relevant']}.")
+    if len(state["relevant"]) > MAX_ANALYSED:
+        notes.append(f"Analysed up to the first {MAX_ANALYSED} title matches in fetch order.")
+    return {"market_stats": stats, "thin_data": stats["thin"], "run_notes": notes}
+
+
+def summarize(
+    ledger: list[dict], state: ScoutState, band: dict | None, used_count: int, now: datetime
+) -> dict:
+    """Use all analysed relevant rows as the denominator for market shares."""
+    plan = state["search_plan"]
+    n = len(ledger)
     ages = [r["age_days"] for r in ledger if r["age_days"] is not None]
     employers = Counter(r["company"] for r in ledger if r["company"])
     skills = Counter(s for r in ledger for s in r["skills"])
@@ -31,7 +45,7 @@ def aggregate(state: ScoutState) -> dict:
         return round(100 * count / n, 1) if n else None
 
     disclosed = sum(r["pay_status"] != "undisclosed" for r in ledger)
-    stats = {
+    return {
         "timestamp": now.isoformat(),
         "role": state["parsed_request"].get("role") or "Role unspecified",
         "location": state["parsed_request"].get("location") or "unspecified location",
@@ -54,8 +68,3 @@ def aggregate(state: ScoutState) -> dict:
         "salary_band": band,
         "ledger": ledger,
     }
-    if stats["thin"]:
-        notes.append(f"Thin data: {n} analysed against the minimum of {plan['min_relevant']}.")
-    if len(state["relevant"]) > MAX_ANALYSED:
-        notes.append(f"Analysed up to the first {MAX_ANALYSED} title matches in fetch order.")
-    return {"market_stats": stats, "thin_data": stats["thin"], "run_notes": notes}

@@ -3,12 +3,16 @@ from pydantic import BaseModel, Field
 
 
 class Ambiguity(BaseModel):
+    """Explain a scope decision that needs an answer."""
+
     field: str
     why: str
     suggested_question: str
 
 
 class ParsedRequest(BaseModel):
+    """Represent the requested labor market before search planning."""
+
     role: str = ""
     location: str = ""
     country: str = ""
@@ -20,6 +24,8 @@ class ParsedRequest(BaseModel):
 
 
 class SearchPlan(BaseModel):
+    """Bound the location, lookback and minimum evidence for the search."""
+
     title_variants: list[str] = Field(min_length=1, max_length=5)
     country: str
     where: str
@@ -30,6 +36,8 @@ class SearchPlan(BaseModel):
 
 
 class Posting(BaseModel):
+    """Store source values needed for independent recalculation."""
+
     id: str
     title: str
     company: str
@@ -42,6 +50,8 @@ class Posting(BaseModel):
 
 
 class Extraction(BaseModel):
+    """Record what a snippet actually says about one posting."""
+
     id: str
     is_relevant: bool
     canonical_skills: list[str] = Field(default_factory=list, max_length=30)
@@ -52,10 +62,14 @@ class Extraction(BaseModel):
 
 
 class Batch(BaseModel):
+    """Validate the shape of a parallel extraction response."""
+
     rows: list[Extraction]
 
 
 class Insight(BaseModel):
+    """Pair one supported observation with its evidence and confidence."""
+
     text: str
     confidence: Literal["High", "Medium", "Low"] = "Low"
     confidence_rationale: str = ""
@@ -64,6 +78,8 @@ class Insight(BaseModel):
 
 
 class SalaryBand(BaseModel):
+    """Represent annual quartiles in one currency."""
+
     low: float
     median: float
     high: float
@@ -72,17 +88,23 @@ class SalaryBand(BaseModel):
 
 
 class Recommendations(BaseModel):
+    """Translate the measured evidence into a proposed job description."""
+
     job_title: str
     salary_band: SalaryBand | None = None
     lead_skills: list[str] = Field(default_factory=list)
 
 
 class HiringOutlook(BaseModel):
+    """Limit the demand-side signal to the three interview labels."""
+
     label: Literal["Favourable", "Competitive", "Hard to fill"]
     reason: str
 
 
 class RunNotes(BaseModel):
+    """Disclose the evidence denominator, assumptions and failures."""
+
     questions_asked: list[str]
     answers_given: list[str]
     postings_fetched: int
@@ -95,6 +117,8 @@ class RunNotes(BaseModel):
 
 
 class Metadata(BaseModel):
+    """Identify the run and the models and thresholds actually used."""
+
     run_id: str
     timestamp: str
     models: dict[str, str | None]
@@ -102,6 +126,8 @@ class Metadata(BaseModel):
 
 
 class MarketBrief(BaseModel):
+    """Provide a single report contract for JSON and Markdown."""
+
     summary: str
     insights: list[Insight] = Field(min_length=3, max_length=3)
     recommendations: Recommendations

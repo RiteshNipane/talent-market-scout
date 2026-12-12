@@ -1,9 +1,9 @@
+from langchain_core.runnables import Runnable
 from ..llm import structured
 from ..schemas import SearchPlan
 
 
-
-def plan_search(state: dict, model) -> dict:
+def plan_search(state: dict, model: Runnable) -> dict:
     """Ask for equivalent titles while preserving the country chosen at intake."""
     request = state["parsed_request"]
     receipts = []

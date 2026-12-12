@@ -1,4 +1,7 @@
 import json
+from typing import Any
+from pydantic import BaseModel
+from langchain_core.tools import BaseTool
 from pathlib import Path
 
 import httpx
@@ -12,8 +15,11 @@ from talent_scout.tools.adzuna import make_search_tool
 class FixtureModel:
     """Minimal adapter at the model boundary. LangGraph, ToolNode and the saver stay real."""
 
-    def with_structured_output(self, schema):
-        def respond(messages):
+    def with_structured_output(self, schema: type[BaseModel]) -> RunnableLambda:
+        """Simulate the four schema boundaries on the documented Marlow fixture."""
+
+        def respond(messages: list) -> BaseModel:
+            """Return deterministic typed fixture data."""
             payload = json.loads(messages[-1][1])
             if schema is Batch:
                 return Batch(
@@ -30,7 +36,9 @@ class FixtureModel:
                 )
                 return ParsedRequest(
                     role="Javascript Developer" if clear else "engineer",
-                    location=("Texas" if not clear and "texas" in payload["request"].lower() else "Marlow"),
+                    location=(
+                        "Texas" if not clear and "texas" in payload["request"].lower() else "Marlow"
+                    ),
                     country="gb",
                     location_scope="city",
                 )
@@ -40,10 +48,12 @@ class FixtureModel:
 
         return RunnableLambda(respond)
 
-    def bind_tools(self, tools):
+    def bind_tools(self, tools: list) -> RunnableLambda:
+        """Simulate one fetch decision followed by a stop."""
         assert tools[0].name == "search_jobs"
 
-        def respond(history):
+        def respond(history: list) -> AIMessage:
+            """Request a single page until its tool response arrives."""
             if isinstance(history[-1], ToolMessage):
                 return AIMessage(content="Done.")
             plan = json.loads(history[-1].content)
@@ -61,13 +71,20 @@ class FixtureModel:
         return RunnableLambda(respond)
 
 
-def fixture_tool(folder, status=200):
+def fixture_tool(folder: Path, status: int | str = 200) -> BaseTool:
+    """Use a local transport to replay one published source example."""
     # Subset of the published example at https://developer.adzuna.com/docs/search (example 1).
     data = json.loads((Path(__file__).with_name("fixture.json")).read_text())
 
-    def get(*args, **kwargs):
+    def get(*args: Any, **kwargs: Any) -> httpx.Response:
+        """Simulate the requested provider response without sending HTTP."""
         if status == "timeout":
             raise httpx.ReadTimeout("test")
         return httpx.Response(status, json=data)
 
-    return make_search_tool(folder, get=get, sleep=lambda _: None, credentials={"app_id":"offline", "app_key":"offline"})
+    return make_search_tool(
+        folder,
+        get=get,
+        sleep=lambda _: None,
+        credentials={"app_id": "offline", "app_key": "offline"},
+    )
