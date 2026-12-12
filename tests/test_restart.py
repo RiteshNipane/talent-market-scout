@@ -127,7 +127,7 @@ def test_tool_budget_and_artifact_split(tmp_path: Path) -> None:
     assert len(state["fetch_log"]) == MAX_CALLS * 3
     assert len(state["postings"]) == 1
     tools = [m for m in state["messages"] if isinstance(m, ToolMessage)]
-    assert tools[0].artifact["rows"][0]["id"] == "129698749"
+    assert tools[0].artifact["rows"][0]["id"] == "adzuna:129698749"
     assert "salary_min" not in tools[0].content
     assert state["model_calls"][-1]["node"] == "write_brief"
 

@@ -39,6 +39,8 @@ class Posting(BaseModel):
     """Store source values needed for independent recalculation."""
 
     id: str
+    source: Literal["adzuna", "jooble"] = "adzuna"
+    salary_source: Literal["listed", "none"] = "none"
     title: str
     company: str
     location: str

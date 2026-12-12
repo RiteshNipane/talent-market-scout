@@ -75,7 +75,7 @@ def test_skill_denominator_and_quartiles() -> None:
         rows.append(row)
         extracted.append(
             {
-                "id": str(i),
+                "id": row["id"],
                 "is_relevant": True,
                 "currency_hint": "",
                 "pay_period_hint": "annual",
@@ -183,4 +183,4 @@ def test_thin_and_malformed_writer(tmp_path: Path, monkeypatch: pytest.MonkeyPat
     assert "9999" not in result["brief_markdown"]
     assert "deterministic brief" in result["brief_markdown"]
     assert "Thin data" in result["brief_markdown"]
-    assert result["brief"]["insights"][0]["evidence_posting_ids"] == ["129698749"]
+    assert result["brief"]["insights"][0]["evidence_posting_ids"] == ["adzuna:129698749"]

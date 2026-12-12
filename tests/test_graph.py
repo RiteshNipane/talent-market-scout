@@ -22,7 +22,7 @@ def test_clear_cli_and_cache(tmp_path: Path) -> None:
         state = drive(
             graph, "Javascript Developer in Marlow", ask=lambda _: pytest.fail("unexpected pause")
         )
-        assert [p["id"] for p in state["relevant"]] == ["129698749"]
+        assert [p["id"] for p in state["relevant"]] == ["adzuna:129698749"]
         assert state["fetch_log"][0]["cache_hit"] == expected_hit
 
 

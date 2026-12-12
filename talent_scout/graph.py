@@ -22,7 +22,7 @@ from .nodes.plan import plan_search
 from .nodes.approve import approve_plan
 from .routing import route_after_intake, route_tool_call, route_after_dedupe
 from .state import ScoutState
-from .tools.adzuna import make_search_tool
+from .tools.search import make_search_tool
 
 
 def build_graph(

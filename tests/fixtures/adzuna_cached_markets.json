@@ -1,0 +1,52 @@
+[
+  {
+    "country": "in",
+    "query": {
+      "what": "Data Analyst",
+      "where": "Bangalore",
+      "max_days_old": 30,
+      "distance": 10,
+      "results_per_page": 50
+    },
+    "results": [
+      {
+        "id": "5969568911",
+        "title": "Data Analyst",
+        "created": "2026-11-18T06:48:50Z",
+        "salary_is_predicted": "0",
+        "company": {
+          "display_name": "Eurofins GSC IT DC"
+        },
+        "location": {
+          "display_name": "Bangalore, Karnataka"
+        }
+      }
+    ]
+  },
+  {
+    "country": "us",
+    "query": {
+      "what": "Software Engineer",
+      "where": "Austin, Texas",
+      "max_days_old": 30,
+      "distance": 10,
+      "results_per_page": 50
+    },
+    "results": [
+      {
+        "id": "5996272974",
+        "title": "Confluent - Staff Software Engineer - Infrastructure",
+        "created": "2026-12-09T12:05:45Z",
+        "salary_min": 161000,
+        "salary_max": 299000,
+        "salary_is_predicted": "0",
+        "company": {
+          "display_name": "IBM"
+        },
+        "location": {
+          "display_name": "Austin, Travis County"
+        }
+      }
+    ]
+  }
+]

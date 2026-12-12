@@ -6,7 +6,7 @@ from collections.abc import Callable
 from pathlib import Path
 import httpx
 from tenacity import Retrying, retry_if_exception_type, stop_after_attempt, wait_exponential
-from .cache import page_path, read_page, reserve_evaluation_call, save_page
+from .cache import cached_page, reserve_evaluation_call, save_page, source_page_path
 from ..config import HTTP_ATTEMPTS, HTTP_TIMEOUT, MAX_WAIT
 
 
@@ -34,15 +34,22 @@ def request_page(url: str, query: dict, get: Callable, folder: Path, log: dict) 
 
 
 def retrieve(
-    log: dict, folder: Path, get: Callable, sleep: Callable, credentials: dict | None
+    log: dict,
+    folder: Path,
+    get: Callable,
+    sleep: Callable,
+    credentials: dict | None,
+    offline: bool = False,
 ) -> list[dict]:
     """Reuse fresh pages before spending a call or requiring source credentials."""
     country, page, params = log["country"], log["page"], log["query"]
-    path = page_path(folder, country, page, params)
-    data = read_page(path)
+    path = source_page_path(folder, "adzuna", country, page, params)
+    data = cached_page(folder, country, page, params, offline)
     if data is not None:
         log["cache_hit"] = True
         return data["results"]
+    if offline:
+        raise ValueError("No matching cached Adzuna page for this offline search.")
     auth = credentials or {key: os.getenv("ADZUNA_" + key.upper()) for key in ("app_id", "app_key")}
     if not all(auth.values()):
         raise ValueError("Missing Adzuna credentials")

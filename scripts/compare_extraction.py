@@ -16,7 +16,7 @@ from talent_scout.tools.adzuna import parse_row
 def cached_rows(folder: Path, limit: int = 50) -> list[dict]:
     """Select deterministic unique postings without sending a jobs API request."""
     rows = {}
-    for path in sorted(folder.glob("*.json")):
+    for path in sorted([*folder.glob("*.json"), *folder.glob("adzuna/*.json")]):
         for raw in json.loads(path.read_text(encoding="utf8")).get("results", []):
             row = parse_row(raw)
             rows.setdefault(row["id"], row)

@@ -58,6 +58,7 @@ def build_ledger(state: dict, local: str, factor: float, now: datetime) -> list[
         ledger.append(
             {
                 "id": row["id"],
+                "source": row.get("source", "adzuna"),
                 "company": row["company"],
                 "title": row["title"],
                 "created": row["created"],
