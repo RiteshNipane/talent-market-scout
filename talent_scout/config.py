@@ -53,6 +53,16 @@ HTTP_TIMEOUT = 12
 MAX_WAIT = 8
 # Assume full-time equivalent hours only for explicitly hourly amounts.
 HOURS_PER_YEAR = 2080
+# Five paid days per week across 52 weeks, matching the hourly convention.
+DAYS_PER_YEAR = 260
+MONTHS_PER_YEAR = 12
+# Broad sanity ceilings reject unit mismatches before IQR filtering.
+DAILY_CEILING = {"INR": 80000, "default": 8000}
+ANNUAL_CEILING = {"INR": 100_000_000, "default": 10_000_000}
+# Illustrative fixed reporting assumptions (currency units per USD), never live FX quotes.
+FX_PER_USD = {"USD": 1.0, "INR": 85.0, "GBP": 0.8, "EUR": 0.95}
+# Limit the appendix while calculating skill breadth on the complete vocabulary.
+TOP_SKILLS = 15
 # An ambiguous small amount may be hourly or monthly; exclude it from the annual band.
 ANNUAL_FLOOR = {"INR": 150000, "default": 15000}
 # Very large periodic values often indicate a period hint attached to an annualized amount.

@@ -53,3 +53,40 @@ def test_batch_correction_then_fallback_keeps_partial_results() -> None:
         task, get_model("analyze_batch", schema=BatchAnalysis, providers=providers[:1])
     )
     assert "2 postings unanalysed" in failed["errors"][0]
+
+
+def test_450_postings_one_failed_send_still_completes(tmp_path) -> None:
+    """An exhausted batch costs only its own rows at the fan-in barrier."""
+    from talent_scout.graph import build_graph
+    from talent_scout.offline import FixtureModel, fixture_tool
+    from talent_scout.tools.records import parse_row
+
+    class OneFailure(FixtureModel):
+        def with_structured_output(self, schema: type) -> RunnableLambda:
+            bound = super().with_structured_output(schema)
+            if schema is not BatchAnalysis:
+                return bound
+
+            def respond(messages: list):
+                payload = json.loads(messages[-1][1])
+                if payload["batch_id"] == "batch-2":
+                    raise ValueError("Invalid fixture batch")
+                return bound.invoke(messages)
+
+            return RunnableLambda(respond)
+
+    rows = [
+        parse_row(
+            {"id": str(i), "title": "Javascript Developer", "company": {"display_name": str(i)}}
+        )
+        for i in range(449)
+    ]
+    graph = build_graph(model=OneFailure(), search=fixture_tool(tmp_path))
+    result = graph.invoke(
+        {"raw_request": "Javascript Developer", "postings": rows},
+        {"configurable": {"thread_id": "450"}},
+    )
+    stats = result["market_stats"]
+    assert stats["title_matches"] == 450 and len(result["batch_analyses"]) == 11
+    assert stats["analysed"] == stats["relevant"] == 410 and stats["unanalysed"] == 40
+    assert len(stats["evidence_ids"]["unanalysed"]) == 40 and result["brief_markdown"]

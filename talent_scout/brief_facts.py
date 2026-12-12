@@ -31,7 +31,7 @@ def evidence(text: str, rows: list[dict], total: int, thin: bool) -> Insight:
 
 def insight_facts(stats: dict) -> list[Insight]:
     """Give each dimension its own denominator and supporting IDs."""
-    n, rows = stats["analysed"], stats["ledger"]
+    n, rows = stats["relevant"], stats["ledger"]
     pay_rows = [r for r in rows if r["pay_status"] != "undisclosed"]
     skills = stats["skills"]
     top = skills[0]["name"] if skills else None
@@ -64,7 +64,7 @@ def insight_facts(stats: dict) -> list[Insight]:
 
 def demand_outlook(stats: dict) -> HiringOutlook:
     """Select a cautious demand-side signal using sample volume, recency and coverage."""
-    n, skills = stats["analysed"], stats["skills"]
+    n, skills = stats["relevant"], stats["skills"]
     strong = (
         n >= stats["target"]
         and (stats["disclosure_pct"] or 0) >= cfg.MIN_DISCLOSURE_PCT
@@ -91,7 +91,7 @@ def demand_outlook(stats: dict) -> HiringOutlook:
 
 def baseline(stats: dict) -> MarketBrief:
     """Compose the factual starting brief used by both the writer and its fallback."""
-    n, skills = stats["analysed"], stats["skills"]
+    n, skills = stats["relevant"], stats["skills"]
     summary = (
         f"The search for {stats['role']} in {stats['location']} returned {n} relevant {'posting' if n == 1 else 'postings'}. "
         + (

@@ -64,6 +64,7 @@ def summarize(rows: list[dict], log: dict, state: dict) -> tuple[str, dict]:
             "example_titles": [r["title"] for r in rows[:3]],
         }
     )
+    log["posting_ids"] = [row["id"] for row in rows]
     return content, {"rows": rows, "log": log}
 
 

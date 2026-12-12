@@ -89,7 +89,14 @@ def test_skill_denominator_and_quartiles() -> None:
         "relevant": rows,
     }
     stats = aggregate(state)["market_stats"]
-    assert stats["skills"] == [{"name": "PostgreSQL", "count": 2, "share_pct": 40.0}]
+    assert stats["skills"] == [
+        {
+            "name": "PostgreSQL",
+            "count": 2,
+            "share_pct": 40.0,
+            "example_posting_ids": [rows[0]["id"], rows[1]["id"]],
+        }
+    ]
     assert stats["salary_band"] == {
         "low": 27500,
         "median": 35000,

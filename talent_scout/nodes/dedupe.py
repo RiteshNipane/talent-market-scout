@@ -51,6 +51,8 @@ def normalize_dedupe(state: ScoutState) -> dict:
     incoming = [row for a in artifacts for row in a["rows"]]
     postings = merge_postings(state["postings"], incoming)
     unique = unique_postings(postings)
+    if pages:
+        pages[-1] = pages[-1] | {"unique_ids": [row["id"] for row in unique]}
     variants = [set(words(v)) for v in state["search_plan"]["title_variants"]]
     relevant = [r for r in unique if any(v and v <= set(words(r["title"])) for v in variants)]
     raw = sum(item["raw"] for item in state["fetch_log"] + pages)

@@ -46,6 +46,12 @@ class Posting(BaseModel):
     location: str
     description: str
     created: str
+    salary_period: str | None = Field(
+        default=None, description="Period parsed from a listed salary."
+    )
+    salary_currency: str | None = Field(
+        default=None, description="Currency parsed from a listed salary."
+    )
     salary_min: float | None = None
     salary_max: float | None = None
     disclosed: bool = False
@@ -152,3 +158,71 @@ class MarketBrief(BaseModel):
     outlook: HiringOutlook
     run_notes: RunNotes | None = None
     metadata: Metadata | None = None
+
+
+class SkillStat(BaseModel):
+    """Support for a canonical skill."""
+
+    name: str = Field(description="Canonical skill.")
+    count: int = Field(description="Distinct relevant postings mentioning the skill.")
+    share_pct: float = Field(description="Percent of relevant postings.")
+    example_posting_ids: list[str] = Field(
+        max_length=3, description="Up to three supporting posting IDs."
+    )
+
+
+class MarketStats(BaseModel):
+    """All measured indicators and the evidence needed to recompute them."""
+
+    timestamp: str = Field(description="UTC observation time.")
+    role: str = Field(description="Requested job title.")
+    location: str = Field(description="Requested location.")
+    allowed_titles: list[str] = Field(description="Approved search titles.")
+    target: int = Field(description="Target search volume.")
+    thin: bool = Field(description="Small sample, empty evidence or source error.")
+    fetched: int = Field(description="Raw rows across fetched pages, including repeats.")
+    unique: int = Field(description="Distinct postings after deduplication.")
+    title_matches: int = Field(description="Rows passing the deterministic title filter.")
+    analysed: int = Field(
+        description="Rows with a successful extraction, including irrelevant rows."
+    )
+    relevant: int = Field(description="Analysed rows judged relevant.")
+    unanalysed: int = Field(description="Dispatched rows without a valid extraction.")
+    capped: int = Field(description="Title matches beyond the analysis cap.")
+    dated: int = Field(description="Relevant rows with a usable date.")
+    employer_count: int = Field(description="Distinct known employers.")
+    n_disclosed: int = Field(description="Relevant postings explicitly listing pay.")
+    pay_used: int = Field(description="Comparable pay rows after outlier filtering.")
+    unparseable: int = Field(description="Invalid pay or incompatible currency.")
+    outliers: int = Field(description="Comparable values outside the IQR fences.")
+    skill_breadth: int = Field(
+        description="Count of skills mentioned by at least 30 percent of relevant postings."
+    )
+    median_age: float | None = Field(description="Median age among dated relevant postings.")
+    disclosure_pct: float | None = Field(
+        description="Percent of all relevant postings with listed pay."
+    )
+    disclosure_rate: float | None = Field(
+        description="Fraction of relevant postings with listed pay."
+    )
+    top_three_pct: float | None = Field(
+        description="Percent of relevant ads held by the three largest known employers."
+    )
+    top_employer_pct: float | None = Field(
+        description="Percent of relevant ads held by the largest known employer."
+    )
+    employers: list[tuple[str, int]] = Field(
+        description="Up to ten employers with counts, ranked by count then name."
+    )
+    recent_pct: dict[str, float | None] = Field(
+        description="Percent of relevant postings within each age window."
+    )
+    recent_ids: dict[str, list[str]] = Field(description="Supporting IDs for each age window.")
+    skills: list[SkillStat] = Field(description="Up to fifteen skills ordered by prevalence.")
+    salary_band: SalaryBand | None = Field(
+        description="Comparable annual p25, median and p75 after outlier filtering."
+    )
+    ledger: list[dict] = Field(description="Relevant posting facts used for recomputation.")
+    evidence_ids: dict[str, list[str]] = Field(
+        description="Postings contributing to each count, including failed and capped extractions."
+    )
