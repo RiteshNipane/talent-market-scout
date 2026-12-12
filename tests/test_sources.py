@@ -44,6 +44,24 @@ def test_replay_original_market_cache(tmp_path: Path, market: dict) -> None:
         source.search(params["what"], params["where"], country, 2)
 
 
+def test_live_sample_preflight_preserves_quota(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A missing required source must stop before model setup, fetching, or sample export."""
+    import sys
+    from scripts import run_sample
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("OFFLINE", "0")
+    monkeypatch.setattr(sys, "argv", ["run_sample", "clear_data-analyst-bangalore"])
+    monkeypatch.setattr(run_sample, "SOURCE_ADAPTERS", {})
+    monkeypatch.setattr(run_sample, "build_graph", unexpected_network)
+    with pytest.raises(SystemExit) as stopped:
+        run_sample.main()
+    assert stopped.value.code == 2
+    assert not (tmp_path / "samples").exists()
+
+
 def test_conflicting_ids_and_shared_adverts() -> None:
     """An ID collision can represent different jobs, and a repost can have different IDs."""
     original = parse_row(

@@ -112,5 +112,7 @@ def fixture_tool(folder: Path, status: int | str = 200) -> BaseTool:
         get=get,
         sleep=lambda _: None,
         credentials={"app_id": "offline", "app_key": "offline"},
+        offline=False,
+        source_name="adzuna",
         reserve=lambda path: reserve_evaluation_call(path, now=next(ticks)),
     )

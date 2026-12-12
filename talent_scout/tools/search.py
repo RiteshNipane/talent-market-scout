@@ -9,11 +9,14 @@ import httpx
 from langchain_core.tools import BaseTool, tool
 from langgraph.prebuilt import InjectedState
 from pydantic import BaseModel, Field
-from ..config import COUNTRY_CURRENCY, ROOT, PAGE_SIZE
+from ..config import COUNTRY_CURRENCY, ROOT, PAGE_SIZE, offline_enabled
 from .sources.adzuna import AdzunaSource
 from .sources.base import JobSource
 from .cache import remaining_evaluation_calls, reserve_evaluation_call
 from .transport import TemporaryFailure
+
+# Selection and sample preflight consult the same set of working adapters.
+SOURCE_ADAPTERS = {"adzuna": AdzunaSource}
 
 
 class SearchArgs(BaseModel):
@@ -70,10 +73,13 @@ def make_search_tool(
     sleep: Callable = time.sleep,
     credentials: dict | None = None,
     *,
-    offline: bool = False,
+    offline: bool | None = None,
     reserve: Callable[[Path], None] = reserve_evaluation_call,
+    source_name: str | None = None,
 ) -> BaseTool:
     """Inject transport and cache paths to run the real tool offline."""
+    if offline is None:
+        offline = offline_enabled()
 
     @tool(args_schema=SearchArgs, response_format="content_and_artifact")
     def search_jobs(
@@ -84,15 +90,16 @@ def make_search_tool(
         log = audit(title, page, plan)
         rows = []
         try:
-            selection = os.getenv("JOBS_SOURCE", "auto").strip().lower()
-            if selection == "jooble":
-                log["source"] = selection
-                raise ValueError("Jooble source unavailable pending verification.")
-            if selection not in {"auto", "adzuna"}:
+            selection = (source_name or os.getenv("JOBS_SOURCE", "auto")).strip().lower()
+            if selection not in {"auto", "adzuna", "jooble"}:
                 raise ValueError("JOBS_SOURCE must be auto, jooble or adzuna.")
+            selected_source = "adzuna" if selection == "auto" else selection
+            log["source"] = selected_source
+            if selected_source not in SOURCE_ADAPTERS:
+                raise ValueError("Jooble source unavailable pending verification.")
             if plan["country"] not in COUNTRY_CURRENCY or title not in plan["title_variants"]:
                 raise ValueError("Choose a planned title in a supported country")
-            source: JobSource = AdzunaSource(
+            source: JobSource = SOURCE_ADAPTERS[selected_source](
                 Path(cache_dir), log, get, sleep, credentials, offline, reserve
             )
             rows = [

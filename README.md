@@ -14,11 +14,17 @@ Copy-Item .env.example .env
 .\.venv\Scripts\python -m talent_scout --offline "Javascript Developer in Marlow"
 ```
 
-On Linux or macOS use `.venv/bin/python` and `cp`. The offline command uses a scripted model and a historical response from [Adzuna's search documentation](https://developer.adzuna.com/docs/search). To rehearse clarification, use `--offline "Engineer, Texas"` and respond “Javascript Developer” and “Marlow, UK” to select the fixture market.
+On Linux or macOS use `.venv/bin/python` and `cp`. Offline mode uses a scripted model. A fresh checkout includes a historical Marlow example. Its source is [Adzuna's search documentation](https://developer.adzuna.com/docs/search).
+
+With the original market caches present, run `python -m talent_scout --offline "Data Analyst, Bangalore"`. For `--offline "Engineer, Texas"`, answer the two prompts with **software engineer** and **Austin**. The replay selects the corresponding Adzuna page and reports the actual IDs, cache hits and local quota. Setting `OFFLINE=1` also enables replay for the CLI and UI. Offline skills use literal mentions from a small vocabulary and support rehearsing the graph.
 
 For live evaluation, an eligible operator configures their own provider credentials and Adzuna evaluation keys locally. Gemini API access requires age 18 or above. The offline CLI needs no account. [Gemini terms](https://ai.google.dev/gemini-api/terms)
 
 With the virtual environment active, the live entry point is `python -m talent_scout "Data Analyst, Bangalore"`. Reports are written to `runs/<thread_id>/`. The JSON export includes the per-posting evidence ledger and token usage. Markdown presents the hiring brief. The fetch log records queries and page outcomes.
+
+## Job sources
+
+The source migration is in progress. Adzuna serves the working search adapter. The proposed Jooble primary requires a sanitized, observed response before its parser is implemented. Its documented fields include a snippet, a salary string and an update timestamp. Coverage depends on the country of the issuing domain. Jooble documents 100 requests per key per UTC day. Live Jooble samples are pending. [Jooble REST API documentation](https://help.jooble.org/en/support/solutions/articles/60001448238-rest-api-documentation)
 
 ## Graph
 
@@ -94,7 +100,9 @@ For each configured provider, set a model ID per node in `.env`. The environment
 |---|---|
 | `GEMINI_API_KEY`, optional `GROQ_API_KEY` / `NVIDIA_API_KEY` | Credentials for configured providers. Each run records the serving provider and model per node. |
 | `<PROVIDER>_<NODE>_MODEL` | Use the FAST tier for INTAKE, PLAN_SEARCH, FETCH_AGENT and ANALYZE_BATCH. WRITE_BRIEF selects STRONG. Change one entry to switch one node. |
-| `ADZUNA_APP_ID`, `ADZUNA_APP_KEY`, `ADZUNA_CALL_LIMIT` | Use the listing search endpoint. The shared local SQLite counter reserves calls before HTTP, including retries. The local maximum is 25. Check the dashboard for calls made elsewhere. |
+| `JOBS_SOURCE` | `auto` and `adzuna` currently read matching Adzuna cache entries before searching. An explicit `jooble` selection reports that verification is pending. |
+| `OFFLINE` | Set to `1` to use local evidence, including expired matching cache pages. Live mode uses a 12-hour freshness limit. |
+| `ADZUNA_APP_ID`, `ADZUNA_APP_KEY`, `ADZUNA_CALL_LIMIT` | The shared SQLite counter limits attempts to five per rolling minute and at most 25 in total, including retries. Calls made elsewhere count separately on the provider dashboard. |
 | `FX_<FROM>_<TO>` | Optional static multiplier for an explicitly requested currency. Missing rates keep the native currency and add a run note. |
 | `SCOUT_UI_PASSWORD` | Optional password for a local UI. Set SCOUT_HOSTED=1 and configure a password on any hosted instance. With that flag, the UI refuses to run without a password. |
 | `config.py` | Request budgets, cache lifetime, extraction concurrency, confidence cutoffs and model request limits. The local provider ceilings are conservative choices. Account quotas may differ. |
@@ -107,9 +115,10 @@ The example Groq models are GPT OSS 20B and 120B. NVIDIA's examples are Nemotron
 
 | Command | Result |
 |---|---|
+| `make check` or `python scripts/check_secrets.py` | Check the Git index and tracked and non-ignored working files for configured job and model provider credentials. |
 | `make setup`, `make test`, `make run REQUEST="Data analyst, Bangalore"` | Editable install, offline pytest suite, live CLI. |
 | `python -m streamlit run app/streamlit_app.py` | Streamed node progress, clarification and plan approval. |
-| `make samples` | Two live runs with JSON, Markdown, logs, and recorded Texas clarification. An unsuccessful run cannot be published by the sample script. |
+| `make samples` | Requires a verified Jooble adapter. Export checks the source and live attempts before saving a sample. |
 | `python -m scripts.smoke_test_models` | Separate per-provider checks for typed intake, tool use and five posting extractions. Missing providers are labelled SKIP. |
 | `python -m scripts.compare_extraction --provider gemini --role "Data analyst"` | FAST vs STRONG on up to 50 identical cached postings, paired skill differences, token totals, syntax error rate and schema failures. Requires eligible live access. |
 | `python -m ruff check .` and `python -m black --check .` | Lint and formatting checks. |
