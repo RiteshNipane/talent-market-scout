@@ -116,6 +116,10 @@ The example Groq models are GPT OSS 20B and 120B. NVIDIA's examples are Nemotron
 
 See [the design write-up](WRITEUP.md) and [the interview demo](DEMO_SCRIPT.md).
 
+## Verification record
+
+On Windows with Python 3.12, a fresh clone of revision `f95d8a1` installed with `pip install -e .`, completed the historical fixture CLI run, passed all 42 offline tests and reported no broken dependencies. The provider example updates were separately checked by binding all five nodes on all three adapters offline. Live model calls and sample-market measurements remain pending.
+
 ## Assessment evidence
 
 | Area | Points | Where to verify |

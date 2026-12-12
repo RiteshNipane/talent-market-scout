@@ -1,3 +1,5 @@
+from __future__ import annotations
+from pathlib import Path
 import pytest
 from langchain_core.runnables import RunnableLambda
 from talent_scout.graph import build_graph
@@ -8,11 +10,14 @@ from tests.fakes import FixtureModel, fixture_tool
 
 
 @pytest.mark.parametrize("text", ["Engineer, Texas", "Manager", "Developer, India"])
-def test_guard_overrides_false_clear(text: str, tmp_path) -> None:
+def test_guard_overrides_false_clear(text: str, tmp_path: Path) -> None:
     """A model's invented domain or city must never erase literal ambiguity."""
 
     class Guess(FixtureModel):
-        def with_structured_output(self, schema):
+        """Simulate a confident but unsupported intake interpretation."""
+
+        def with_structured_output(self, schema: type) -> RunnableLambda:
+            """Replace only the model behavior needed by this test."""
             if schema is ParsedRequest:
                 return RunnableLambda(
                     lambda _: ParsedRequest(
@@ -33,13 +38,18 @@ def test_bind_before_fallback(method: str) -> None:
     events = []
 
     class Adapter:
-        def __init__(self, index):
+        """Record binding and invocation order in two distinct stages."""
+
+        def __init__(self, index: int) -> None:
+            """Record the provider's position in the configured order."""
             self.index = index
 
-        def bind(self, _):
+        def bind(self, _: object) -> RunnableLambda:
+            """Capture binding before any fallback candidate is invoked."""
             events.append(("bind", self.index))
 
-            def invoke(_):
+            def invoke(_: object) -> ParsedRequest:
+                """Fail earlier providers to exercise the recorded fallback order."""
                 events.append(("call", self.index))
                 if self.index < 2:
                     raise TimeoutError
@@ -67,7 +77,7 @@ def test_empty_retry_order() -> None:
     ]
 
 
-def test_two_inconclusive_rounds_end_in_assumptions(tmp_path) -> None:
+def test_two_inconclusive_rounds_end_in_assumptions(tmp_path: Path) -> None:
     """A specific-looking reply that still leaves ambiguity cannot create an endless loop."""
     from langgraph.types import Command
 
@@ -82,13 +92,17 @@ def test_two_inconclusive_rounds_end_in_assumptions(tmp_path) -> None:
     assert "Unresolved scope" in end["brief_markdown"]
 
 
-def test_tool_budget_and_artifact_split(tmp_path) -> None:
+def test_tool_budget_and_artifact_split(tmp_path: Path) -> None:
     """Even an agent that keeps requesting pages stops at six per search round."""
     from langchain_core.messages import AIMessage, ToolMessage
     from talent_scout.config import MAX_CALLS
 
     class Persistent(FixtureModel):
-        def bind_tools(self, tools):
+        """Exercise the hard tool-call budget against a persistent model."""
+
+        def bind_tools(self, tools: list) -> RunnableLambda:
+            """Simulate a model that requests every page permitted by the budget."""
+
             def choose(history):
                 page = 1 + sum(isinstance(m, ToolMessage) for m in history)
                 return AIMessage(

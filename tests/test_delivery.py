@@ -1,6 +1,9 @@
+from __future__ import annotations
+import pytest
 import json
 from pathlib import Path
 
+from langchain_core.runnables import RunnableLambda
 from langgraph.types import Command
 from streamlit.testing.v1 import AppTest
 
@@ -9,7 +12,8 @@ from talent_scout.graph import build_graph
 from .fakes import FixtureModel, fixture_tool
 
 
-def test_quota_counts_retries_across_runs(tmp_path, monkeypatch):
+def test_quota_counts_retries_across_runs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A second run shares the first run's evaluation allowance."""
     monkeypatch.setenv("ADZUNA_CALL_LIMIT", "2")
     monkeypatch.setenv("ADZUNA_APP_ID", "offline")
     monkeypatch.setenv("ADZUNA_APP_KEY", "offline")
@@ -20,7 +24,8 @@ def test_quota_counts_retries_across_runs(tmp_path, monkeypatch):
         assert "allowance exhausted" in state["errors"][0]
 
 
-def test_edit_plan_before_first_fetch(tmp_path, monkeypatch):
+def test_edit_plan_before_first_fetch(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Resume an edited plan and verify the query passed to the tool."""
     monkeypatch.setenv("ADZUNA_APP_ID", "offline")
     monkeypatch.setenv("ADZUNA_APP_KEY", "offline")
     graph = build_graph(model=FixtureModel(), search=fixture_tool(tmp_path))
@@ -41,7 +46,8 @@ def test_edit_plan_before_first_fetch(tmp_path, monkeypatch):
     assert (folder / "brief.md").read_text(encoding="utf8") == state["brief_markdown"]
 
 
-def test_ui_through_both_pauses(tmp_path, monkeypatch):
+def test_ui_through_both_pauses(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Exercise clarification, plan review and the completed Streamlit report."""
     for key in ["ADZUNA_APP_ID", "ADZUNA_APP_KEY", "GEMINI_API_KEY"]:
         monkeypatch.setenv(key, "offline")
     graph = build_graph(model=FixtureModel(), search=fixture_tool(tmp_path))
@@ -58,7 +64,10 @@ def test_ui_through_both_pauses(tmp_path, monkeypatch):
     assert any("Hiring outlook" in block.value for block in app.markdown)
 
 
-def test_transport_exhaustion_completes_bounded_widening(tmp_path, monkeypatch):
+def test_transport_exhaustion_completes_bounded_widening(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A source outage still ends in a valid brief after bounded widening."""
     monkeypatch.setenv("ADZUNA_APP_ID", "offline")
     monkeypatch.setenv("ADZUNA_APP_KEY", "offline")
     state = drive(
@@ -70,12 +79,17 @@ def test_transport_exhaustion_completes_bounded_widening(tmp_path, monkeypatch):
     assert state["brief"]["recommendations"]["salary_band"] is None
 
 
-def test_provider_outage_finishes_without_inventing_scope(tmp_path):
-    class Unavailable(FixtureModel):
-        def with_structured_output(self, schema):
-            from langchain_core.runnables import RunnableLambda
+def test_provider_outage_finishes_without_inventing_scope(tmp_path: Path) -> None:
+    """Preserve an empty scope when all provider calls fail."""
 
-            def fail(_):
+    class Unavailable(FixtureModel):
+        """Simulate exhausted model providers without making a connection."""
+
+        def with_structured_output(self, schema: type) -> RunnableLambda:
+            """Replace only the model behavior needed by this test."""
+
+            def fail(_: object) -> None:
+                """Simulate a provider timeout."""
                 raise TimeoutError
 
             return RunnableLambda(fail)
@@ -90,7 +104,7 @@ def test_provider_outage_finishes_without_inventing_scope(tmp_path):
     assert result["brief"]["run_notes"]["errors"]
 
 
-def test_hosted_ui_requires_password(monkeypatch) -> None:
+def test_hosted_ui_requires_password(monkeypatch: pytest.MonkeyPatch) -> None:
     """Missing hosting credentials must block even the first model call."""
     monkeypatch.setenv("SCOUT_HOSTED", "1")
     monkeypatch.setenv("SCOUT_UI_PASSWORD", "")

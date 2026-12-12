@@ -11,6 +11,7 @@ def test_nvidia_wire_schema() -> None:
     """Expose only the public title and page arguments over chat completions."""
 
     def serve(request: httpx.Request) -> httpx.Response:
+        """Return a local SDK response after inspecting the wire request."""
         payload = json.loads(request.content)
         assert request.url.path == "/v1/chat/completions"
         function = payload["tools"][0]["function"]

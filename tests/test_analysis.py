@@ -1,3 +1,5 @@
+from __future__ import annotations
+from pathlib import Path
 from datetime import datetime, timezone
 
 import pytest
@@ -27,7 +29,10 @@ from .fakes import FixtureModel, fixture_tool
         (70, 50, "hourly", 0, None),
     ],
 )
-def test_salary(lo, hi, period, predicted, result):
+def test_salary(
+    lo: float | None, hi: float | None, period: str, predicted: int | str, result: float | None
+) -> None:
+    """Exercise annualization and rejection reasons on source-shaped bounds."""
     row = parse_row(
         {"title": "test", "salary_min": lo, "salary_max": hi, "salary_is_predicted": predicted}
     )
@@ -47,11 +52,13 @@ def test_salary(lo, hi, period, predicted, result):
         (30, 0.29, False, "Low"),
     ],
 )
-def test_confidence(n, coverage, thin, level):
+def test_confidence(n: int, coverage: float, thin: bool, level: str) -> None:
+    """Check exact support and coverage cutoffs including the thin-data cap."""
     assert confidence(n, coverage, thin) == level
 
 
-def test_skill_denominator_and_quartiles():
+def test_skill_denominator_and_quartiles() -> None:
+    """Recalculate the posting-level votes and pay quartiles on a known ledger."""
     rows, extracted = [], []
     for i, pay in enumerate([20000, 30000, 40000, 50000, 900000]):
         row = parse_row(
@@ -94,7 +101,8 @@ def test_skill_denominator_and_quartiles():
     assert stats["recent_pct"]["7"] == 100
 
 
-def test_dedupe_exact_fuzzy_and_irrelevant():
+def test_dedupe_exact_fuzzy_and_irrelevant() -> None:
+    """Keep the first relevant copy and exclude unrelated titles."""
     row = parse_row(
         {
             "id": "a",
@@ -118,7 +126,10 @@ def test_dedupe_exact_fuzzy_and_irrelevant():
 
 
 @pytest.mark.parametrize("n,expected", [(201, 201), (449, 450), (503, 500)])
-def test_graph_fanout_and_cap(tmp_path, monkeypatch, n, expected):
+def test_graph_fanout_and_cap(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, n: int, expected: int
+) -> None:
+    """Drive real Send workers and verify that all selected IDs fan back in."""
     for key in ["ADZUNA_APP_ID", "ADZUNA_APP_KEY"]:
         monkeypatch.setenv(key, "fixture")
     rows = [
@@ -142,13 +153,17 @@ def test_graph_fanout_and_cap(tmp_path, monkeypatch, n, expected):
 
 
 class BadWriter(FixtureModel):
+    """Script a writer that repeatedly changes a computed observation."""
+
     tries = 0
 
-    def with_structured_output(self, schema):
+    def with_structured_output(self, schema: type) -> RunnableLambda:
+        """Replace only the model behavior needed by this test."""
         if schema is not MarketBrief:
             return super().with_structured_output(schema)
 
-        def wrong(messages):
+        def wrong(messages: list) -> MarketBrief:
+            """Supply a fabricated count to exercise post-generation validation."""
             self.tries += 1
             draft = super(BadWriter, self).with_structured_output(schema).invoke(messages)
             draft.summary = "We found 9999 postings. Demand is high."
@@ -157,7 +172,8 @@ class BadWriter(FixtureModel):
         return RunnableLambda(wrong)
 
 
-def test_thin_and_malformed_writer(tmp_path, monkeypatch):
+def test_thin_and_malformed_writer(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Reject unsupported prose twice and keep the evidence-derived fallback."""
     monkeypatch.setenv("ADZUNA_APP_KEY", "fixture")
     monkeypatch.setenv("ADZUNA_APP_ID", "fixture")
     model = BadWriter()

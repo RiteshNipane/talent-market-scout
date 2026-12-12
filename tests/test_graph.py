@@ -1,3 +1,5 @@
+from __future__ import annotations
+from pathlib import Path
 import pytest
 from langgraph.types import Command
 
@@ -7,12 +9,14 @@ from .fakes import FixtureModel, fixture_tool
 
 
 @pytest.fixture(autouse=True)
-def credentials(monkeypatch):
+def credentials(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Use local test settings to isolate the suite from machine credentials."""
     for key in ["ADZUNA_APP_ID", "ADZUNA_APP_KEY"]:
         monkeypatch.setenv(key, "offline-fixture")
 
 
-def test_clear_cli_and_cache(tmp_path):
+def test_clear_cli_and_cache(tmp_path: Path) -> None:
+    """Repeat an identical CLI request to prove cache replay."""
     graph = build_graph(model=FixtureModel(), search=fixture_tool(tmp_path))
     for expected_hit in (False, True):
         state = drive(
@@ -23,7 +27,8 @@ def test_clear_cli_and_cache(tmp_path):
 
 
 @pytest.mark.parametrize("answer,expected", [("Javascript Developer", 1), ("idk", 0)])
-def test_pause_resume(tmp_path, answer, expected):
+def test_pause_resume(tmp_path: Path, answer: str, expected: int) -> None:
+    """Resume a clarification checkpoint and inspect the correct thread."""
     graph = build_graph(model=FixtureModel(), search=fixture_tool(tmp_path))
     config = {"configurable": {"thread_id": "interview"}, "recursion_limit": 150}
     paused = graph.invoke({"raw_request": "engineer in Marlow"}, config)
@@ -38,7 +43,8 @@ def test_pause_resume(tmp_path, answer, expected):
 
 
 @pytest.mark.parametrize("status", [429, 503, "timeout"])
-def test_source_failure_is_data(tmp_path, status):
+def test_source_failure_is_data(tmp_path: Path, status: int | str) -> None:
+    """Keep HTTP failures in the audit trail without exposing query credentials."""
     state = drive(
         build_graph(model=FixtureModel(), search=fixture_tool(tmp_path, status)),
         "Javascript Developer",
