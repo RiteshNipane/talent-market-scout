@@ -115,6 +115,9 @@ class RunNotes(BaseModel):
     retries_used: int
     assumptions: list[str]
     cache_hits: int
+    sources: list[str] = Field(default_factory=list)
+    live_calls: int = 0
+    calls_remaining: dict[str, int] = Field(default_factory=dict)
     errors: list[str]
 
 

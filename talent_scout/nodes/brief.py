@@ -61,6 +61,11 @@ def report_notes(state: ScoutState, notes: list[str]) -> RunNotes:
         retries_used=state.get("retry_count", 0),
         assumptions=notes,
         cache_hits=sum(p["cache_hit"] for p in state["fetch_log"]),
+        sources=[p.get("source", "adzuna") for p in state["fetch_log"]],
+        live_calls=sum(p.get("http_attempts", 0) for p in state["fetch_log"]),
+        calls_remaining=(
+            state["fetch_log"][-1].get("calls_remaining", {}) if state["fetch_log"] else {}
+        ),
         errors=state["errors"],
     )
 

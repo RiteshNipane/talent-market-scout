@@ -43,6 +43,8 @@ HIGH_COVERAGE = 0.60
 MEDIUM_COVERAGE = 0.30
 # Request up to 50 listings in a single quota unit.
 PAGE_SIZE = 50
+# Cap actual Adzuna HTTP attempts in any rolling minute across this workspace.
+ADZUNA_PER_MINUTE = 5
 # Retry temporary transport failures twice after the initial attempt.
 HTTP_ATTEMPTS = 3
 # Release a worker promptly during a source outage.

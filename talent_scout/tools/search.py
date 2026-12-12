@@ -12,6 +12,7 @@ from pydantic import BaseModel, Field
 from ..config import COUNTRY_CURRENCY, ROOT, PAGE_SIZE
 from .sources.adzuna import AdzunaSource
 from .sources.base import JobSource
+from .cache import remaining_evaluation_calls, reserve_evaluation_call
 from .transport import TemporaryFailure
 
 
@@ -70,6 +71,7 @@ def make_search_tool(
     credentials: dict | None = None,
     *,
     offline: bool = False,
+    reserve: Callable[[Path], None] = reserve_evaluation_call,
 ) -> BaseTool:
     """Inject transport and cache paths to run the real tool offline."""
 
@@ -90,7 +92,9 @@ def make_search_tool(
                 raise ValueError("JOBS_SOURCE must be auto, jooble or adzuna.")
             if plan["country"] not in COUNTRY_CURRENCY or title not in plan["title_variants"]:
                 raise ValueError("Choose a planned title in a supported country")
-            source: JobSource = AdzunaSource(Path(cache_dir), log, get, sleep, credentials, offline)
+            source: JobSource = AdzunaSource(
+                Path(cache_dir), log, get, sleep, credentials, offline, reserve
+            )
             rows = [
                 p.model_dump() for p in source.search(title, plan["where"], plan["country"], page)
             ]
@@ -100,6 +104,11 @@ def make_search_tool(
             log["error"] = (
                 "Invalid Adzuna JSON" if isinstance(exc, json.JSONDecodeError) else str(exc)
             )
+        try:
+            log["calls_remaining"] = {"adzuna": remaining_evaluation_calls(Path(cache_dir))}
+        except (ValueError, OSError, sqlite3.Error):
+            # An unavailable counter cannot prove that the full allowance is unused.
+            log["calls_remaining"] = {}
         return summarize(rows, log, state)
 
     return search_jobs

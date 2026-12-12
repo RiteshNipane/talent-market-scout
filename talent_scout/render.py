@@ -83,6 +83,11 @@ def run_lines(brief: dict) -> list[str]:
     lines += [
         f"- {q} Answer: {a}" for q, a in zip(notes["questions_asked"], notes["answers_given"])
     ]
+    if notes.get("sources"):
+        sources = ", ".join(dict.fromkeys(notes["sources"]))
+        lines.append(f"- Job sources: {sources}. Live search attempts: {notes['live_calls']}.")
+    for source, remaining in notes.get("calls_remaining", {}).items():
+        lines.append(f"- {source.capitalize()} calls remaining in this workspace: {remaining}.")
     lines += ["- " + x for x in notes["assumptions"] + notes["errors"]]
     lines += ["", "Source: [The Adzuna API](https://www.adzuna.co.uk/)."]
     return lines

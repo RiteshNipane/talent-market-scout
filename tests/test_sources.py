@@ -59,6 +59,27 @@ def test_conflicting_ids_and_shared_adverts() -> None:
     assert unique_postings(merge_postings([original], [repost, other])) == [original, other]
 
 
+def test_rate_limit_preserves_legacy_budget(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Timestamp new attempts while preserving the cumulative count from earlier releases."""
+    import sqlite3
+    from contextlib import closing
+    from talent_scout.tools.cache import remaining_evaluation_calls, reserve_evaluation_call
+
+    monkeypatch.setenv("ADZUNA_CALL_LIMIT", "25")
+    with closing(sqlite3.connect(tmp_path / "evaluation.sqlite3")) as db, db:
+        db.execute("CREATE TABLE calls (attempt INTEGER PRIMARY KEY)")
+        db.execute("INSERT INTO calls DEFAULT VALUES")
+    for stamp in range(5):
+        reserve_evaluation_call(tmp_path, now=stamp)
+    with pytest.raises(ValueError, match="five attempts per minute"):
+        reserve_evaluation_call(tmp_path, now=59)
+    assert remaining_evaluation_calls(tmp_path) == 19
+    reserve_evaluation_call(tmp_path, now=60)
+    assert remaining_evaluation_calls(tmp_path) == 18
+
+
 def test_cache_namespaces_and_query_normalization(tmp_path: Path) -> None:
     """Normalize text while keeping distinct sources, countries and widening parameters apart."""
     query = MARKETS[0]["query"]

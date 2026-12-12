@@ -1,5 +1,6 @@
 import json
 import re
+from itertools import count
 from typing import Any
 from pydantic import BaseModel
 from langchain_core.tools import BaseTool
@@ -11,6 +12,7 @@ from langchain_core.runnables import RunnableLambda
 
 from talent_scout.schemas import Batch, Extraction, MarketBrief, ParsedRequest, SearchPlan
 from talent_scout.tools.adzuna import make_search_tool
+from talent_scout.tools.cache import reserve_evaluation_call
 
 
 def replay_request(payload: dict) -> ParsedRequest:
@@ -96,6 +98,8 @@ def fixture_tool(folder: Path, status: int | str = 200) -> BaseTool:
     """Use a local transport to replay one published source example."""
     # Subset of the published example at https://developer.adzuna.com/docs/search (example 1).
     data = json.loads((Path(__file__).with_name("fixture.json")).read_text())
+    # Exercise total quotas and retries without real-time sleeps in the fixture suite.
+    ticks = count(0, 60)
 
     def get(*args: Any, **kwargs: Any) -> httpx.Response:
         """Simulate the requested provider response without sending HTTP."""
@@ -108,4 +112,5 @@ def fixture_tool(folder: Path, status: int | str = 200) -> BaseTool:
         get=get,
         sleep=lambda _: None,
         credentials={"app_id": "offline", "app_key": "offline"},
+        reserve=lambda path: reserve_evaluation_call(path, now=next(ticks)),
     )

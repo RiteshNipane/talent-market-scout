@@ -8,28 +8,53 @@ import time
 from contextlib import closing
 from pathlib import Path
 from tempfile import NamedTemporaryFile
-from ..config import CACHE_HOURS
+from ..config import ADZUNA_PER_MINUTE, CACHE_HOURS
 
 
-def reserve_evaluation_call(folder: Path) -> None:
-    """Reserve a transport attempt atomically before it can consume evaluation quota."""
-    # Reserve before sending so timeouts and simultaneous CLI/UI searches both count.
+def evaluation_limit() -> int:
+    """Enforce the evaluation ceiling even if the environment requests a larger value."""
     try:
         limit = int(os.getenv("ADZUNA_CALL_LIMIT", "25"))
     except ValueError:
         raise ValueError("ADZUNA_CALL_LIMIT must be an integer from 0 to 25") from None
     if not 0 <= limit <= 25:
         raise ValueError("ADZUNA_CALL_LIMIT must be between 0 and 25")
+    return limit
+
+
+def remaining_evaluation_calls(folder: Path) -> int:
+    """Report local reservations without creating a database during an offline run."""
+    limit = evaluation_limit()
+    path = folder / "evaluation.sqlite3"
+    if not path.is_file():
+        return limit
+    with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)) as db:
+        used = db.execute("SELECT COUNT(*) FROM calls").fetchone()[0]
+    return max(0, limit - used)
+
+
+def reserve_evaluation_call(folder: Path, now: float | None = None) -> None:
+    """Account for every HTTP attempt before sending, including simultaneous retries."""
+    limit = evaluation_limit()
     folder.mkdir(parents=True, exist_ok=True)
     with closing(sqlite3.connect(folder / "evaluation.sqlite3")) as db, db:
         db.execute("BEGIN IMMEDIATE")
         db.execute("CREATE TABLE IF NOT EXISTS calls (attempt INTEGER PRIMARY KEY)")
+        if "sent_at" not in {row[1] for row in db.execute("PRAGMA table_info(calls)")}:
+            # Old reservations count towards the total but have no recorded send time.
+            db.execute("ALTER TABLE calls ADD COLUMN sent_at REAL")
         used = db.execute("SELECT COUNT(*) FROM calls").fetchone()[0]
         if used >= limit:
             raise ValueError(
                 "Local Adzuna evaluation allowance exhausted. Cached pages still work."
             )
-        db.execute("INSERT INTO calls DEFAULT VALUES")
+        stamp = time.time() if now is None else now
+        recent = db.execute(
+            "SELECT COUNT(*) FROM calls WHERE sent_at > ?", (stamp - 60,)
+        ).fetchone()[0]
+        if recent >= ADZUNA_PER_MINUTE:
+            raise ValueError("Local Adzuna limit of five attempts per minute reached.")
+        db.execute("INSERT INTO calls (sent_at) VALUES (?)", (stamp,))
 
 
 def page_path(folder: Path, country: str, page: int, params: dict) -> Path:

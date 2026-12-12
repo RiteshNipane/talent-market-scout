@@ -15,9 +15,11 @@ class TemporaryFailure(Exception):
     """Only a timeout, rate limit or server failure should consume another attempt."""
 
 
-def request_page(url: str, query: dict, get: Callable, folder: Path, log: dict) -> dict:
+def request_page(
+    url: str, query: dict, get: Callable, folder: Path, log: dict, reserve: Callable[[Path], None]
+) -> dict:
     """Discard HTTP exception URLs because the provider authenticates via query parameters."""
-    reserve_evaluation_call(folder)
+    reserve(folder)
     log["http_attempts"] += 1
     # httpx INFO logging includes the full URL, including Adzuna credentials.
     logging.getLogger("httpx").setLevel(logging.WARNING)
@@ -41,6 +43,7 @@ def retrieve(
     sleep: Callable,
     credentials: dict | None,
     offline: bool = False,
+    reserve: Callable[[Path], None] = reserve_evaluation_call,
 ) -> list[dict]:
     """Reuse fresh pages before spending a call or requiring source credentials."""
     country, page, params = log["country"], log["page"], log["query"]
@@ -71,6 +74,6 @@ def retrieve(
         reraise=True,
     )
     url = f"https://api.adzuna.com/v1/api/jobs/{country}/search/{page}"
-    data = retry(request_page, url, params | auth, get, folder, log)
+    data = retry(request_page, url, params | auth, get, folder, log, reserve)
     save_page(path, data)
     return data["results"]
