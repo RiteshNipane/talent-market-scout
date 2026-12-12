@@ -101,6 +101,8 @@ For each configured provider, set a model ID per node in `.env`. The environment
 
 Malformed structured output gets one correction with validation feedback per provider. A failed writer falls back to computed wording. The numeric guard compares each field with its evidence; semantic rewording still benefits from human review. Thin data caps confidence. Descriptions are truncated, each run covers one country, and a sample of job ads provides a demand-side proxy with no supply data. Adzuna documents 25 evaluation calls. [Evaluation allowance](https://developer.adzuna.com/signup/success) · [Query parameters](https://developer.adzuna.com/swagger/spec/test2.json)
 
+The example Groq models are GPT OSS 20B and 120B. NVIDIA's examples are Nemotron 3.5 Bolt and Super. These are catalogue choices; live compatibility still needs the per-provider smoke check. [Groq rate limits](https://console.groq.com/docs/rate-limits) · [NVIDIA Bolt](https://build.nvidia.com/nvidia/nemotron-3.5-bolt-e4b) · [NVIDIA Super](https://build.nvidia.com/nvidia/nemotron-3.5-super-vl-120b-a12b)
+
 ## Commands
 
 | Command | Result |
