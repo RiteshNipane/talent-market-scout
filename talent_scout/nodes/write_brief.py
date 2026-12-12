@@ -16,6 +16,10 @@ def write_brief(state: ScoutState, config: RunnableConfig, model: Runnable) -> d
     outlook = suggested_outlook(stats, pack)
     truth = baseline(stats, outlook)
     notes = list(state["run_notes"])
+    if any(call["provider"] == "fixture" for call in state["model_calls"]):
+        notes.append(
+            "Offline rehearsal using a scripted model. Extraction and narrative are fixture outputs."
+        )
     # The writer receives small supporting ID samples and no raw listing text or full ledger.
     indicators = {
         k: v for k, v in stats.items() if k not in {"ledger", "evidence_ids", "recent_ids"}

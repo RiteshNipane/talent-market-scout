@@ -118,6 +118,7 @@ def test_offline_cli_uses_matching_cache_without_http(
     from talent_scout import cli, graph
     from talent_scout.tools.search import make_search_tool
 
+    monkeypatch.chdir(tmp_path)
     market = MARKETS[0]
     save_page(page_path(tmp_path, "in", 1, market["query"]), {"results": market["results"]})
     monkeypatch.setenv("JOBS_SOURCE", "adzuna")

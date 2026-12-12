@@ -48,7 +48,10 @@ def main() -> None:
     if args.offline or offline_enabled():
         sys.stdout.write("OFFLINE REPLAY | cached postings or historical fixture, scripted model\n")
         result = drive(build_graph(offline=True), args.request)
+        folder = Path("runs") / "offline" / result["brief"]["metadata"]["run_id"]
+        save_run(folder, result, {})
         sys.stdout.write(result["brief_markdown"])
+        logging.info("Saved offline report and evidence in %s", folder)
         return
     missing = missing_keys()
     if missing:
