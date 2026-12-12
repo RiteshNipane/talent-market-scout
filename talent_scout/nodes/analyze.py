@@ -11,7 +11,7 @@ def analyze_batch(task, model):
     for row in evidence:
         row["description"] = row["description"][:1800]
     try:
-        parsed = structured(
+        parsed, receipt = structured(
             model,
             Batch,
             "Extract one record per input id, in any order. "
@@ -24,7 +24,7 @@ def analyze_batch(task, model):
         ids = {row["id"] for row in rows}
         if len(parsed.rows) != len(rows) or {r.id for r in parsed.rows} != ids:
             raise ValueError("unmatched posting IDs")
-        return {"batch_results": [r.model_dump() for r in parsed.rows]}
+        return {"model_calls": [receipt], "batch_analyses": [r.model_dump() for r in parsed.rows]}
     except Exception as exc:
         # Missing extraction must reduce measured coverage, not manufacture observations.
         return {

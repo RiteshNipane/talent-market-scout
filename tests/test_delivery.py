@@ -13,7 +13,7 @@ def test_quota_counts_retries_across_runs(tmp_path, monkeypatch):
     monkeypatch.setenv("ADZUNA_CALL_LIMIT", "2")
     monkeypatch.setenv("ADZUNA_APP_ID", "offline")
     monkeypatch.setenv("ADZUNA_APP_KEY", "offline")
-    graph = build_graph(FixtureModel(), fixture_tool(tmp_path, 429))
+    graph = build_graph(model=FixtureModel(), search=fixture_tool(tmp_path, 429))
     for expected in (2, 0):
         state = drive(graph, "Javascript Developer")
         assert state["fetch_log"][0]["http_attempts"] == expected
@@ -23,7 +23,7 @@ def test_quota_counts_retries_across_runs(tmp_path, monkeypatch):
 def test_edit_plan_before_first_fetch(tmp_path, monkeypatch):
     monkeypatch.setenv("ADZUNA_APP_ID", "offline")
     monkeypatch.setenv("ADZUNA_APP_KEY", "offline")
-    graph = build_graph(FixtureModel(), fixture_tool(tmp_path))
+    graph = build_graph(model=FixtureModel(), search=fixture_tool(tmp_path))
     config = {"configurable": {"thread_id": "review"}, "recursion_limit": 150}
     state = graph.invoke(
         {"raw_request": "Javascript Developer", "require_plan_approval": True}, config
@@ -42,9 +42,9 @@ def test_edit_plan_before_first_fetch(tmp_path, monkeypatch):
 
 
 def test_ui_through_both_pauses(tmp_path, monkeypatch):
-    for key in ["ADZUNA_APP_ID", "ADZUNA_APP_KEY", "OPENAI_API_KEY"]:
+    for key in ["ADZUNA_APP_ID", "ADZUNA_APP_KEY", "GEMINI_API_KEY"]:
         monkeypatch.setenv(key, "offline")
-    graph = build_graph(FixtureModel(), fixture_tool(tmp_path))
+    graph = build_graph(model=FixtureModel(), search=fixture_tool(tmp_path))
     monkeypatch.setattr("talent_scout.graph.build_graph", lambda: graph)
     path = Path(__file__).parents[1] / "app/streamlit_app.py"
     app = AppTest.from_file(str(path), default_timeout=15).run()
@@ -58,11 +58,11 @@ def test_ui_through_both_pauses(tmp_path, monkeypatch):
     assert any("Hiring outlook" in block.value for block in app.markdown)
 
 
-def test_transport_exhaustion_stops_widening(tmp_path, monkeypatch):
+def test_transport_exhaustion_completes_bounded_widening(tmp_path, monkeypatch):
     monkeypatch.setenv("ADZUNA_APP_ID", "offline")
     monkeypatch.setenv("ADZUNA_APP_KEY", "offline")
-    state = drive(build_graph(FixtureModel(), fixture_tool(tmp_path, 429)), "Javascript Developer")
-    assert len(state["fetch_log"]) == 1
+    state = drive(build_graph(model=FixtureModel(), search=fixture_tool(tmp_path, 429)), "Javascript Developer")
+    assert len(state["fetch_log"]) == 3
     assert state["brief"]["run_notes"]["errors"]
     assert state["brief"]["recommendations"]["salary_band"] is None
 
@@ -70,10 +70,13 @@ def test_transport_exhaustion_stops_widening(tmp_path, monkeypatch):
 def test_provider_outage_finishes_without_inventing_scope(tmp_path):
     class Unavailable(FixtureModel):
         def with_structured_output(self, schema):
-            raise TimeoutError
+            from langchain_core.runnables import RunnableLambda
+            def fail(_):
+                raise TimeoutError
+            return RunnableLambda(fail)
 
     result = drive(
-        build_graph(Unavailable(), fixture_tool(tmp_path)), "engineer", ask=lambda _: "idk"
+        build_graph(model=Unavailable(), search=fixture_tool(tmp_path)), "engineer", ask=lambda _: "idk"
     )
     assert not result["fetch_log"]
     assert result["brief"]["run_notes"]["postings_analysed"] == 0

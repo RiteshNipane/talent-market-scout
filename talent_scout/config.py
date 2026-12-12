@@ -37,19 +37,24 @@ MEDIUM_COVERAGE = 0.30
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def settings():
+
+# Share each provider's limiter across all nodes in a process. These are local ceilings.
+PROVIDER_RPM = {"gemini": 10, "groq": 20, "nvidia": 30}
+# Per-call output budgets make the faster extraction tier affordable.
+TOKEN_LIMIT = {"intake": 1024, "plan_search": 1024, "fetch_agent": 512,
+               "analyze_batch": 8192, "write_brief": 2048}
+# Multiple pages may contribute to a batch, but only three workers may call models at once.
+CONCURRENCY = 3
+# Retry transient model failures once before trying the next configured adapter.
+MODEL_ATTEMPTS = 2
+# A failed provider should release its worker within a minute.
+TIMEOUT = 60
+
+
+def missing_keys() -> list[str]:
+    """Identify missing inputs without reading secret values into a run log."""
     load_dotenv(ROOT / ".env")
-    return {
-        "provider": os.getenv("LLM_PROVIDER", "openai"),
-        "strong": os.getenv("LLM_MODEL_STRONG", "gpt-6.2-sol"),
-        "fast": os.getenv("LLM_MODEL_FAST", "gpt-6-luna"),
-        "fallback": os.getenv("LLM_MODEL_FALLBACK") or None,
-    }
-
-
-def missing_keys():
-    config = settings()
-    keys = ["ADZUNA_APP_ID", "ADZUNA_APP_KEY"]
-    if config["provider"] == "openai":
-        keys.append("OPENAI_API_KEY")
-    return [key for key in keys if not os.getenv(key)]
+    missing = [k for k in ("ADZUNA_APP_ID","ADZUNA_APP_KEY") if not os.getenv(k)]
+    if not any(os.getenv(k + "_API_KEY") for k in ("GEMINI","GROQ","NVIDIA")):
+        missing.append("a configured model provider")
+    return missing

@@ -12,3 +12,6 @@ INTERVIEW_PREP.md
 .ruff_cache/
 .streamlit/secrets.toml
 runs/
+*.egg-info/
+build/
+dist/

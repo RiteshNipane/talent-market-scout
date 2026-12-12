@@ -78,7 +78,7 @@ def age_days(created, today):
 
 def aggregate(state):
     now = datetime.now(timezone.utc)
-    extracted = {row["id"]: row for row in state["batch_results"]}
+    extracted = {row["id"]: row for row in state["batch_analyses"]}
     plan = state["search_plan"]
     local = COUNTRY_CURRENCY.get(plan["country"], "")
     requested = state["parsed_request"]["currency"].upper() or local
@@ -155,7 +155,7 @@ def aggregate(state):
     stats = {
         "timestamp": now.isoformat(),
         "analysed": n,
-        "thin": n < plan["min_relevant"],
+        "thin": n < plan["min_relevant"] or any(p["error"] for p in state.get("fetch_log", [])),
         "target": plan["target_postings"],
         "title_matches": len(state["relevant"]),
         "median_age": median(ages) if ages else None,
@@ -176,4 +176,4 @@ def aggregate(state):
         notes.append(f"Thin data: {n} analysed against the minimum of {plan['min_relevant']}.")
     if len(state["relevant"]) > MAX_ANALYSED:
         notes.append(f"Analysed up to the first {MAX_ANALYSED} title matches in fetch order.")
-    return {"market_stats": stats, "run_notes": notes}
+    return {"market_stats": stats, "thin_data": stats["thin"], "run_notes": notes}

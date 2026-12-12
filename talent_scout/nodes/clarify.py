@@ -1,7 +1,8 @@
 from langgraph.types import interrupt
 
 
-def clarify(state):
+def clarify(state: dict) -> dict:
+    """Pause before recording this round so replay appends the answers once."""
     # LangGraph replays this node on resume. Only build immutable payloads before the pause.
     questions = state["questions"]
     number = state.get("clarification_rounds", 0) + 1
@@ -14,4 +15,4 @@ def clarify(state):
         {"question": q, "answer": str(replies[i]) if i < len(replies) else ""}
         for i, q in enumerate(questions)
     ]
-    return {"answers": pairs, "clarification_rounds": number}
+    return {"qa_pairs": pairs, "clarification_rounds": number}

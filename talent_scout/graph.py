@@ -3,72 +3,61 @@ from functools import partial
 from langgraph.checkpoint.memory import MemorySaver
 from langgraph.graph import END, START, StateGraph
 from langgraph.prebuilt import ToolNode
-from langchain_openai import ChatOpenAI
+from typing import Any
+from langgraph.checkpoint.base import BaseCheckpointSaver
+from langgraph.graph.state import CompiledStateGraph
+from langchain_core.tools import BaseTool
 
-from .llm import model_for
-from .config import settings
+from .llm import get_model
+from .schemas import ParsedRequest, SearchPlan, Batch, MarketBrief
 from .nodes.analyze import analyze_batch
 from .nodes.aggregate import aggregate
 from .nodes.brief import write_brief
-from .nodes.broaden import broaden_search
-from .render import render
+from .nodes.broaden import broaden_query
 from .nodes.clarify import clarify
 from .nodes.dedupe import normalize_dedupe
-from .nodes.fetch import collect, fetch_agent
+from .nodes.fetch import fetch_agent
 from .nodes.intake import intake
-from .nodes.plan import plan_search, approve_plan
-from .routing import route_after_intake, route_tool_call, route_after_fetch
+from .nodes.plan import plan_search
+from .nodes.approve import approve_plan
+from .routing import route_after_intake, route_tool_call, route_after_dedupe
 from .state import ScoutState
 from .tools.adzuna import make_search_tool
 
 
-def build_graph(model=None, search=None, fast=None):
-    names = settings() if model is None else None
-    fast = fast or model or model_for("fast", 8192)
-    fallback = model_for("fallback", 2048) if names and names["fallback"] else None
-    model = model or model_for("strong", 2048)
+def build_graph(checkpointer: BaseCheckpointSaver | None = None, require_plan_approval: bool = False,
+                *, model: Any = None, search: BaseTool | None = None) -> CompiledStateGraph:
+    """Compile a resumable graph; offline callers replace only external boundaries."""
+    providers = [("fixture", "recorded-demo", model)] if model is not None else None
     search = search or make_search_tool()
     builder = StateGraph(ScoutState)
-    builder.add_node("intake", partial(intake, model=model))
+    for name, node, schema in [("intake", intake, ParsedRequest), ("plan_search", plan_search, SearchPlan),
+            ("analyze_batch", analyze_batch, Batch), ("write_brief", write_brief, MarketBrief)]:
+        bound = get_model(name, schema=schema, providers=providers)
+        builder.add_node(name, partial(node, model=bound))
+    agent = get_model("fetch_agent", tools=[search], providers=providers)
+    builder.add_node("fetch_agent", partial(fetch_agent, bound=agent))
+    builder.add_node("fetch_tools", ToolNode([search], handle_tool_errors="Invalid search arguments."))
     builder.add_node("clarify", clarify)
-    builder.add_node("plan_search", partial(plan_search, model=model))
-    builder.add_node("approve_plan", approve_plan)
-    options = {"parallel_tool_calls": False} if isinstance(model, ChatOpenAI) else {}
-    builder.add_node(
-        "fetch_agent", partial(fetch_agent, bound=model.bind_tools([search], **options))
-    )
-    builder.add_node(
-        "fetch_tools", ToolNode([search], handle_tool_errors="Invalid search arguments.")
-    )
-    builder.add_node("collect", collect)
+    builder.add_node("approve_plan", partial(approve_plan, required=require_plan_approval))
     builder.add_node("normalize_dedupe", normalize_dedupe)
-    builder.add_node("broaden_search", broaden_search)
-    builder.add_node("analyze_batch", partial(analyze_batch, model=fast))
+    builder.add_node("broaden_query", broaden_query)
     builder.add_node("aggregate", aggregate)
-    builder.add_node(
-        "write_brief", partial(write_brief, model=model, fallback=fallback, model_names=names)
-    )
-    builder.add_node("render", render)
+    add_edges(builder)
+    return builder.compile(checkpointer=checkpointer or MemorySaver())
+
+
+def add_edges(builder: StateGraph) -> None:
+    """Keep every routing decision visible in the exported graph."""
     builder.add_edge(START, "intake")
     builder.add_conditional_edges("intake", route_after_intake, ["clarify", "plan_search"])
     builder.add_edge("clarify", "intake")
-    builder.add_conditional_edges(
-        "plan_search",
-        lambda state: "approve_plan" if state.get("require_plan_approval") else "fetch_agent",
-        ["approve_plan", "fetch_agent"],
-    )
+    builder.add_edge("plan_search", "approve_plan")
     builder.add_edge("approve_plan", "fetch_agent")
-    builder.add_conditional_edges(
-        "fetch_agent", route_tool_call, ["fetch_tools", "normalize_dedupe"]
-    )
-    builder.add_edge("fetch_tools", "collect")
-    builder.add_edge("collect", "fetch_agent")
-    builder.add_conditional_edges(
-        "normalize_dedupe", route_after_fetch, ["broaden_search", "analyze_batch", "aggregate"]
-    )
-    builder.add_edge("broaden_search", "fetch_agent")
+    builder.add_conditional_edges("fetch_agent", route_tool_call, ["fetch_tools","normalize_dedupe"])
+    builder.add_edge("fetch_tools", "fetch_agent")
+    builder.add_conditional_edges("normalize_dedupe", route_after_dedupe, ["broaden_query","analyze_batch","aggregate"])
+    builder.add_edge("broaden_query", "fetch_agent")
     builder.add_edge("analyze_batch", "aggregate")
     builder.add_edge("aggregate", "write_brief")
-    builder.add_edge("write_brief", "render")
-    builder.add_edge("render", END)
-    return builder.compile(checkpointer=MemorySaver())
+    builder.add_edge("write_brief", END)

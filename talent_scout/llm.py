@@ -1,33 +1,77 @@
+"""Prepare each provider independently, then chain compatible runnables."""
 import json
+import logging
+import os
+from collections.abc import Sequence
+from functools import lru_cache, partial
+from typing import Any
+
+from dotenv import load_dotenv
 from langchain.chat_models import init_chat_model
-from langchain_openai import ChatOpenAI
+from langchain_core.rate_limiters import InMemoryRateLimiter
+from langchain_core.runnables import Runnable, RunnableLambda
+from pydantic import BaseModel
+from tenacity import Retrying, retry_if_exception, stop_after_attempt, wait_exponential
 
-from .config import settings
+from .config import MODEL_ATTEMPTS, PROVIDER_RPM, ROOT, TIMEOUT, TOKEN_LIMIT
 
-
-def model_for(tier, max_tokens):
-    config = settings()
-    # Responses supports the same function-call history in the CLI and the UI.
-    options = (
-        {"use_responses_api": True, "reasoning_effort": "low"}
-        if config["provider"] == "openai"
-        else {}
-    )
-    model = init_chat_model(
-        config[tier],
-        model_provider=config["provider"],
-        max_tokens=max_tokens,
-        timeout=60,
-        max_retries=1,
-        **options,
-    )
-    return model
+logger = logging.getLogger(__name__)
 
 
-def structured(model, schema, instruction, data):
-    messages = [("system", instruction), ("human", json.dumps(data, ensure_ascii=False))]
-    # Tool arguments are validated by Pydantic, including our optional metadata dictionaries.
-    options = (
-        {"method": "function_calling", "strict": False} if isinstance(model, ChatOpenAI) else {}
-    )
-    return model.with_structured_output(schema, **options).invoke(messages)
+@lru_cache
+def limiter(provider: str) -> InMemoryRateLimiter:
+    """Share a single request budget across that provider's concurrent batches."""
+    return InMemoryRateLimiter(requests_per_second=PROVIDER_RPM[provider] / 60, max_bucket_size=1)
+
+
+def candidates(node: str) -> list[tuple[str, str, Any]]:
+    """Build configured providers in preference order; model IDs come from the environment."""
+    load_dotenv(ROOT / ".env")
+    result = []
+    for provider, adapter in [("gemini","google_genai"),("groq","groq"),("nvidia","openai")]:
+        key = os.getenv(provider.upper() + "_API_KEY")
+        if not key:
+            continue
+        variable = f"{provider}_{node}_MODEL".upper()
+        model = os.getenv(variable)
+        if not model:
+            raise ValueError(f"Missing {variable}. Check the per-node model configuration.")
+        options = {"base_url": "https://integrate.api.nvidia.com/v1"} if provider == "nvidia" else {}
+        chat = init_chat_model(model, model_provider=adapter, api_key=key, max_tokens=TOKEN_LIMIT[node],
+                    max_retries=0, timeout=TIMEOUT, rate_limiter=limiter(provider), **options)
+        result.append((provider, model, chat))
+    return result
+
+
+def rate_limited(exc: BaseException) -> bool:
+    """Recognize HTTP and Google SDK quota errors without logging sensitive messages."""
+    status = getattr(exc, "status_code", None) or getattr(exc, "code", None)
+    return status == 429 or getattr(getattr(exc,"response",None),"status_code",None) == 429
+
+
+def invoke_provider(messages: list, *, bound: Runnable, receipt: dict) -> tuple[Any, dict]:
+    """Retry quota errors briefly, then let the next bound provider handle failure."""
+    retry = Retrying(stop=stop_after_attempt(MODEL_ATTEMPTS), wait=wait_exponential(max=4),
+                     retry=retry_if_exception(rate_limited), reraise=True)
+    value = retry(bound.invoke, messages)
+    logger.info("%s served by %s/%s", receipt["node"], receipt["provider"], receipt["model"])
+    return value, receipt
+
+
+def get_model(node: str, *, schema: type[BaseModel] | None = None, tools: list | None = None,
+              providers: Sequence[tuple[str, str, Any]] | None = None) -> Runnable:
+    """Bind each model's schema or tools before with_fallbacks hides adapter methods."""
+    chain = []
+    for provider, name, chat in candidates(node) if providers is None else providers:
+        bound = chat.bind_tools(tools) if tools else chat.with_structured_output(schema)
+        receipt = {"node": node, "provider": provider, "model": name}
+        chain.append(RunnableLambda(partial(invoke_provider, bound=bound, receipt=receipt)))
+    if not chain:
+        raise ValueError("No configured model provider. Use --offline for the fixture walkthrough.")
+    return chain[0].with_fallbacks(chain[1:])
+
+
+def structured(model: Runnable, schema: type[BaseModel], instruction: str, data: dict) -> tuple[Any, dict]:
+    """Keep untrusted request or posting data in the user message."""
+    value, receipt = model.invoke([("system", instruction), ("human", json.dumps(data, ensure_ascii=False))])
+    return schema.model_validate(value), receipt

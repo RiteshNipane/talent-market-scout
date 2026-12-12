@@ -1,19 +1,22 @@
 from ..llm import structured
 from ..schemas import SearchPlan
-from langgraph.types import interrupt
 
 
-def plan_search(state, model):
+
+def plan_search(state: dict, model) -> dict:
+    """Ask for equivalent titles while preserving the country chosen at intake."""
     request = state["parsed_request"]
+    receipts = []
     errors = []
     try:
-        plan = structured(
+        plan, receipt = structured(
             model,
             SearchPlan,
             "Plan a job search. Pick concise equivalent titles for the requested role and seniority. "
             "Default to 30 days, target 100 and minimum 30. Keep the original geography.",
             request,
         )
+        receipts.append(receipt)
     except Exception as exc:
         plan = SearchPlan(
             title_variants=[request["role"] or "Unspecified"],
@@ -26,34 +29,9 @@ def plan_search(state, model):
     plan.min_relevant = min(plan.target_postings, plan.min_relevant)
     return {
         "search_plan": plan.model_dump(),
-        "calls": 0,
+        "tool_calls_this_round": 0,
         "messages": [],
         "retry_count": 0,
+        "model_calls": receipts,
         "errors": errors,
-    }
-
-
-def approve_plan(state):
-    plan = SearchPlan.model_validate(state["search_plan"])
-    decision = interrupt({"kind": "plan", "plan": plan.model_dump()})
-    # Only these fields are editable in the UI. The approved geographic market stays fixed.
-    editable = {
-        "title_variants",
-        "where",
-        "max_days_old",
-        "distance",
-        "min_relevant",
-        "target_postings",
-    }
-    if not isinstance(decision, dict) or set(decision) - editable:
-        raise ValueError("Resume plan review with the displayed editable fields.")
-    updated = SearchPlan.model_validate(plan.model_dump() | decision)
-    if updated.min_relevant > updated.target_postings:
-        raise ValueError("The minimum cannot exceed the target.")
-    return {
-        "plan_approved": True,
-        "search_plan": updated.model_dump(),
-        "run_notes": [
-            "User approved the search plan" + (" with edits." if updated != plan else ".")
-        ],
     }

@@ -1,6 +1,7 @@
 import re
 from langchain_core.runnables import RunnableConfig
 
+from ..render import render
 from .. import config as cfg
 from ..llm import structured
 from ..schemas import HiringOutlook, Insight, MarketBrief, Metadata, Recommendations, RunNotes
@@ -111,10 +112,11 @@ def write_brief(state, config: RunnableConfig, model, fallback=None, model_names
             *state["search_plan"]["title_variants"],
         ],
     }
+    receipts = []
     issue = ""
     for candidate_model in (model, fallback or model):
         try:
-            draft = structured(
+            draft, receipt = structured(
                 candidate_model,
                 MarketBrief,
                 "Write an evidence-backed market brief using only these computed facts. Rephrase the "
@@ -125,6 +127,7 @@ def write_brief(state, config: RunnableConfig, model, fallback=None, model_names
                 + issue,
                 payload,
             )
+            receipts.append(receipt)
             fields = [(draft.summary, truth.summary), (draft.outlook.reason, truth.outlook.reason)]
             fields += [
                 (d.text, t.text) for d, t in zip(draft.insights, truth.insights, strict=True)
@@ -159,8 +162,8 @@ def write_brief(state, config: RunnableConfig, model, fallback=None, model_names
     if issue:
         notes.append(issue)
     truth.run_notes = RunNotes(
-        questions_asked=[p["question"] for p in state["answers"]],
-        answers_given=[p["answer"] for p in state["answers"]],
+        questions_asked=[p["question"] for p in state["qa_pairs"]],
+        answers_given=[p["answer"] for p in state["qa_pairs"]],
         postings_fetched=sum(p["raw"] for p in state["fetch_log"]),
         postings_unique=state["unique_count"],
         postings_analysed=stats["analysed"],
@@ -172,7 +175,7 @@ def write_brief(state, config: RunnableConfig, model, fallback=None, model_names
     truth.metadata = Metadata(
         run_id=config["configurable"]["thread_id"],
         timestamp=stats["timestamp"],
-        models=model_names or {"source": "offline test adapter"},
+        models={r["node"]: f"{r['provider']}/{r['model']}" for r in state["model_calls"] + receipts},
         thresholds={
             "high_n": cfg.HIGH_N,
             "medium_n": cfg.MEDIUM_N,
@@ -180,4 +183,6 @@ def write_brief(state, config: RunnableConfig, model, fallback=None, model_names
             "medium_coverage": cfg.MEDIUM_COVERAGE,
         },
     )
-    return {"brief": truth.model_dump()}
+    brief = truth.model_dump()
+    return {"brief": brief, "brief_json": truth.model_dump_json(), "model_calls": receipts,
+            **render({"brief": brief, "market_stats": stats})}

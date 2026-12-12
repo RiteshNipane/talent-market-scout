@@ -1,9 +1,12 @@
 import re
+from langchain_core.messages import RemoveMessage
+from langgraph.graph.message import REMOVE_ALL_MESSAGES
 
 from ..config import MAX_RETRIES
 
 
-def broaden_search(state):
+def broaden_query(state: dict) -> dict:
+    """Spend one widening attempt and start an independent tool dialogue."""
     plan = state["search_plan"].copy()
     round_no = state.get("retry_count", 0) + 1
     titles = plan["title_variants"]
@@ -35,7 +38,7 @@ def broaden_search(state):
     return {
         "retry_count": round_no,
         "search_plan": plan,
-        "calls": 0,
-        "messages": [],
+        "tool_calls_this_round": 0,
+        "messages": [RemoveMessage(id=REMOVE_ALL_MESSAGES)],
         "run_notes": [note],
     }

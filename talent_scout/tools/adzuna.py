@@ -13,7 +13,7 @@ from typing import Annotated
 import httpx
 from langchain_core.tools import tool
 from langgraph.prebuilt import InjectedState
-from pydantic import ValidationError
+from pydantic import BaseModel, Field, ValidationError
 from tenacity import Retrying, retry_if_exception_type, stop_after_attempt, wait_exponential
 
 from ..config import CACHE_HOURS, COUNTRY_CURRENCY, ROOT
@@ -70,8 +70,15 @@ def parse_row(row):
     ).model_dump()
 
 
-def make_search_tool(cache_dir=ROOT / ".cache", get=httpx.get, sleep=time.sleep):
-    @tool(response_format="content_and_artifact")
+class SearchArgs(BaseModel):
+    """The model chooses only the title and page. The runtime supplies the current scope."""
+    title: str
+    page: int = Field(ge=1, le=10)
+    state: Annotated[dict, InjectedState]
+
+
+def make_search_tool(cache_dir=ROOT / ".cache", get=httpx.get, sleep=time.sleep, credentials=None):
+    @tool(args_schema=SearchArgs, response_format="content_and_artifact")
     def search_jobs(
         title: str, page: int, state: Annotated[dict, InjectedState]
     ) -> tuple[str, dict]:
@@ -116,10 +123,10 @@ def make_search_tool(cache_dir=ROOT / ".cache", get=httpx.get, sleep=time.sleep)
                 except (OSError, ValueError):
                     pass
             if not log["cache_hit"]:
-                credentials = {
+                auth = credentials or {
                     key: os.getenv("ADZUNA_" + key.upper()) for key in ["app_id", "app_key"]
                 }
-                if not all(credentials.values()):
+                if not all(auth.values()):
                     raise ValueError("Configure ADZUNA_APP_ID and ADZUNA_APP_KEY in .env")
                 url = f"https://api.adzuna.com/v1/api/jobs/{country}/search/{page}"
                 for attempt in Retrying(
@@ -134,7 +141,7 @@ def make_search_tool(cache_dir=ROOT / ".cache", get=httpx.get, sleep=time.sleep)
                         log["http_attempts"] += 1
                         response = get(
                             url,
-                            params=params | credentials,
+                            params=params | auth,
                             timeout=12,
                             headers={"Accept": "application/json"},
                         )
@@ -167,6 +174,9 @@ def make_search_tool(cache_dir=ROOT / ".cache", get=httpx.get, sleep=time.sleep)
                 str(exc) if not isinstance(exc, json.JSONDecodeError) else "Invalid Adzuna JSON"
             )
         new_ids = {row["id"] for row in rows} - {row["id"] for row in state["postings"]}
+        for message in state.get("messages", []):
+            artifact = getattr(message, "artifact", None) or {}
+            new_ids.difference_update(row["id"] for row in artifact.get("rows", []))
         summary = log["error"] or json.dumps(
             {
                 "records": len(rows),

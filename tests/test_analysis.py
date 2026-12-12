@@ -8,7 +8,7 @@ from talent_scout.graph import build_graph
 from talent_scout.nodes.aggregate import aggregate, annual_pay
 from talent_scout.nodes.brief import confidence
 from talent_scout.nodes.dedupe import normalize_dedupe
-from talent_scout.routing import route_after_fetch
+from talent_scout.routing import route_after_dedupe
 from talent_scout.schemas import MarketBrief
 from talent_scout.tools.adzuna import parse_row
 from .fakes import FixtureModel, fixture_tool
@@ -75,7 +75,7 @@ def test_skill_denominator_and_quartiles():
             }
         )
     state = {
-        "batch_results": extracted,
+        "batch_analyses": extracted,
         "search_plan": {"country": "gb", "min_relevant": 30, "target_postings": 100},
         "parsed_request": {"currency": ""},
         "relevant": rows,
@@ -126,13 +126,13 @@ def test_graph_fanout_and_cap(tmp_path, monkeypatch, n, expected):
         )
         for i in range(n)
     ]
-    graph = build_graph(FixtureModel(), fixture_tool(tmp_path))
+    graph = build_graph(model=FixtureModel(), search=fixture_tool(tmp_path))
     # Seed existing rows as if resuming with previously fetched pages. The normal graph fetches one more.
     config = {"configurable": {"thread_id": "large"}}
     state = graph.invoke({"raw_request": "Javascript Developer", "postings": rows}, config)
-    assert len(state["batch_results"]) == min(n + 1, 500)
+    assert len(state["batch_analyses"]) == min(n + 1, 500)
     assert state["retry_count"] == 0
-    assert len(route_after_fetch(state)) == (expected + 39) // 40
+    assert len(route_after_dedupe(state)) == (expected + 39) // 40
     assert len(state["market_stats"]["ledger"]) == min(n + 1, 500)
     assert MarketBrief.model_validate(state["brief"]).metadata.run_id == "large"
 
@@ -157,7 +157,7 @@ def test_thin_and_malformed_writer(tmp_path, monkeypatch):
     monkeypatch.setenv("ADZUNA_APP_KEY", "fixture")
     monkeypatch.setenv("ADZUNA_APP_ID", "fixture")
     model = BadWriter()
-    result = drive(build_graph(model, fixture_tool(tmp_path)), "Javascript Developer")
+    result = drive(build_graph(model=model, search=fixture_tool(tmp_path)), "Javascript Developer")
     assert model.tries == 2
     assert result["brief"]["run_notes"]["retries_used"] == 2
     assert "9999" not in result["brief_markdown"]
