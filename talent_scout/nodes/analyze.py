@@ -1,8 +1,10 @@
+from langchain_core.runnables import Runnable
 from ..llm import structured
 from ..schemas import Batch
 
 
-def analyze_batch(task, model):
+def analyze_batch(task: dict, model: Runnable) -> dict:
+    """Require one extraction per dispatched ID so a dropped row cannot look like a negative."""
     rows = task["rows"]
     evidence = [
         {k: row[k] for k in ("id", "title", "description", "salary_min", "salary_max")}

@@ -5,9 +5,15 @@ import os
 from collections.abc import Sequence
 from functools import lru_cache, partial
 from typing import Any
+from threading import BoundedSemaphore
+from contextlib import nullcontext
+from langchain_core.exceptions import OutputParserException
+from .validation import validate_draft
+from .config import CONCURRENCY
 
 from dotenv import load_dotenv
 from langchain.chat_models import init_chat_model
+from langchain_core.language_models import BaseChatModel
 from langchain_core.rate_limiters import InMemoryRateLimiter
 from langchain_core.runnables import Runnable, RunnableLambda
 from pydantic import BaseModel
@@ -16,6 +22,7 @@ from tenacity import Retrying, retry_if_exception, stop_after_attempt, wait_expo
 from .config import MODEL_ATTEMPTS, PROVIDER_RPM, ROOT, TIMEOUT, TOKEN_LIMIT
 
 logger = logging.getLogger(__name__)
+_batch_slots = BoundedSemaphore(CONCURRENCY)
 
 
 @lru_cache
@@ -36,7 +43,7 @@ def candidates(node: str) -> list[tuple[str, str, Any]]:
         model = os.getenv(variable)
         if not model:
             raise ValueError(f"Missing {variable}. Check the per-node model configuration.")
-        options = {"base_url": "https://integrate.api.nvidia.com/v1"} if provider == "nvidia" else {}
+        options = {"base_url": "https://integrate.api.nvidia.com/v1", "use_responses_api": False} if provider == "nvidia" else {}
         chat = init_chat_model(model, model_provider=adapter, api_key=key, max_tokens=TOKEN_LIMIT[node],
                     max_retries=0, timeout=TIMEOUT, rate_limiter=limiter(provider), **options)
         result.append((provider, model, chat))
@@ -49,13 +56,34 @@ def rate_limited(exc: BaseException) -> bool:
     return status == 429 or getattr(getattr(exc,"response",None),"status_code",None) == 429
 
 
-def invoke_provider(messages: list, *, bound: Runnable, receipt: dict) -> tuple[Any, dict]:
+def invoke_provider(messages: list, *, bound: Runnable, receipt: dict, schema: type[BaseModel] | None) -> tuple[Any, dict]:
     """Retry quota errors briefly, then let the next bound provider handle failure."""
     retry = Retrying(stop=stop_after_attempt(MODEL_ATTEMPTS), wait=wait_exponential(max=4),
                      retry=retry_if_exception(rate_limited), reraise=True)
-    value = retry(bound.invoke, messages)
+    with _batch_slots if receipt["node"] == "analyze_batch" else nullcontext():
+        value = checked_output(messages, bound, receipt["node"], schema, retry)
     logger.info("%s served by %s/%s", receipt["node"], receipt["provider"], receipt["model"])
     return value, receipt
+
+
+def checked_output(messages: list, bound: Runnable, node: str, schema: type[BaseModel] | None,
+                   retry: Retrying) -> Any:
+    """Give this provider one correction before the enclosing runnable tries its fallback."""
+    original = messages
+    for attempt in range(2):
+        try:
+            value = retry(bound.invoke, messages)
+            if schema:
+                value = schema.model_validate(value)
+            if node == "write_brief":
+                validate_draft(value, json.loads(original[-1][1]))
+            return value
+        except (ValueError, OutputParserException) as exc:
+            if attempt or not schema:
+                raise
+            cause = str(exc)[:140] if type(exc) is ValueError else type(exc).__name__
+            messages = [("system", original[0][1] + f" Previous output failed: {cause}. Correct it."),
+                        original[-1]]
 
 
 def get_model(node: str, *, schema: type[BaseModel] | None = None, tools: list | None = None,
@@ -63,9 +91,10 @@ def get_model(node: str, *, schema: type[BaseModel] | None = None, tools: list |
     """Bind each model's schema or tools before with_fallbacks hides adapter methods."""
     chain = []
     for provider, name, chat in candidates(node) if providers is None else providers:
-        bound = chat.bind_tools(tools) if tools else chat.with_structured_output(schema)
+        options = {"method": "function_calling"} if provider == "nvidia" and isinstance(chat, BaseChatModel) else {}
+        bound = chat.bind_tools(tools) if tools else chat.with_structured_output(schema, **options)
         receipt = {"node": node, "provider": provider, "model": name}
-        chain.append(RunnableLambda(partial(invoke_provider, bound=bound, receipt=receipt)))
+        chain.append(RunnableLambda(partial(invoke_provider, bound=bound, receipt=receipt, schema=schema)))
     if not chain:
         raise ValueError("No configured model provider. Use --offline for the fixture walkthrough.")
     return chain[0].with_fallbacks(chain[1:])

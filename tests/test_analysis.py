@@ -5,8 +5,9 @@ from langchain_core.runnables import RunnableLambda
 
 from cli import drive
 from talent_scout.graph import build_graph
-from talent_scout.nodes.aggregate import aggregate, annual_pay
-from talent_scout.nodes.brief import confidence
+from talent_scout.nodes.aggregate import aggregate
+from talent_scout.compensation import annual_pay
+from talent_scout.brief_facts import confidence
 from talent_scout.nodes.dedupe import normalize_dedupe
 from talent_scout.routing import route_after_dedupe
 from talent_scout.schemas import MarketBrief
@@ -116,7 +117,7 @@ def test_dedupe_exact_fuzzy_and_irrelevant():
     assert result["relevant"] == [row]
 
 
-@pytest.mark.parametrize("n,expected", [(201, 201), (503, 500)])
+@pytest.mark.parametrize("n,expected", [(201, 201), (449, 450), (503, 500)])
 def test_graph_fanout_and_cap(tmp_path, monkeypatch, n, expected):
     for key in ["ADZUNA_APP_ID", "ADZUNA_APP_KEY"]:
         monkeypatch.setenv(key, "fixture")
@@ -133,6 +134,7 @@ def test_graph_fanout_and_cap(tmp_path, monkeypatch, n, expected):
     assert len(state["batch_analyses"]) == min(n + 1, 500)
     assert state["retry_count"] == 0
     assert len(route_after_dedupe(state)) == (expected + 39) // 40
+    assert all(job.arg['scope']['role'] == 'Javascript Developer' for job in route_after_dedupe(state))
     assert len(state["market_stats"]["ledger"]) == min(n + 1, 500)
     assert MarketBrief.model_validate(state["brief"]).metadata.run_id == "large"
 
