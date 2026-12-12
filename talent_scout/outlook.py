@@ -43,6 +43,7 @@ def suggested_outlook(stats: dict, pack: dict) -> HiringOutlook:
         reason = f"Demand-side proxy: the top three employers held {pack['top_three_pct']}% of postings in a broad market."
     elif (
         n
+        and pack["weekly_pct"] is not None
         and pack["weekly_pct"] >= cfg.STRONG_WEEKLY_SHARE
         and pack["disclosure_pct"] < cfg.MIN_DISCLOSURE_PCT
     ):

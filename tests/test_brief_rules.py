@@ -47,6 +47,25 @@ def test_signal_decision_table(changes: dict, label: str) -> None:
     assert result.label == label and numbers(result.reason)
 
 
+def test_outlook_with_no_dated_postings_uses_neutral_reason() -> None:
+    """An absent date denominator is not evidence for a recent-posting claim."""
+    stats = {"target": 10, "relevant": 1, "thin": True}
+    pack = {
+        "volume_ratio": 0.1,
+        "top_three_pct": 100,
+        "disclosure_pct": 0,
+        "skill_breadth": 1,
+        "weekly_pct": None,
+        "employer_count": 1,
+        "senior_share": 0,
+    }
+
+    result = suggested_outlook(stats, pack)
+
+    assert result.label == "Competitive"
+    assert "limited directional evidence" in result.reason
+
+
 def test_numeric_guard_rounding_and_units() -> None:
     assert supported(numbers("33 percent")[0], numbers("33.3%"))
     assert supported(numbers("85,000.00")[0], numbers("85000"))
