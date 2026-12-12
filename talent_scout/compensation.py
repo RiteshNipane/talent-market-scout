@@ -22,10 +22,11 @@ def annual_pay(row: dict, extracted: dict, local_currency: str) -> tuple[float |
     if any(v <= 0 or not math.isfinite(v) for v in values) or (len(values) == 2 and lo > hi):
         return None, "unparseable"
     midpoint = sum(values) / len(values)
-    currency = extracted["currency_hint"].upper()
+    currency = (extracted.get("currency_hint") or "").upper()
     if currency not in {"", "UNKNOWN", local_currency}:
         return None, "currency mismatch"
     period = extracted["pay_period_hint"]
+    period = {"hour": "hourly", "month": "monthly", "year": "annual"}.get(period, period)
     if period == "unknown":
         # Small ambiguous numbers could be hourly, daily or monthly; avoid guessing.
         if midpoint < cfg.ANNUAL_FLOOR.get(local_currency, cfg.ANNUAL_FLOOR["default"]):

@@ -9,7 +9,7 @@ from langchain_core.callbacks import get_usage_metadata_callback
 from talent_scout.config import ROOT
 from talent_scout.evidence import skill_name
 from talent_scout.llm import candidates
-from talent_scout.schemas import Batch
+from talent_scout.schemas import BatchAnalysis
 from talent_scout.tools.adzuna import parse_row
 
 
@@ -46,7 +46,7 @@ def evaluate(node: str, provider: str, rows: list[dict], role: str) -> tuple[dic
     """Retain raw parsing outcomes before retries could hide differences."""
     _, name, chat = next(p for p in candidates(node) if p[0] == provider)
     method = {"method": "function_calling"} if provider == "nvidia" else {}
-    bound = chat.with_structured_output(Batch, include_raw=True, **method)
+    bound = chat.with_structured_output(BatchAnalysis, include_raw=True, **method)
     skills, counts = {}, Counter()
     with get_usage_metadata_callback() as usage:
         for offset in range(0, len(rows), 5):
@@ -54,20 +54,25 @@ def evaluate(node: str, provider: str, rows: list[dict], role: str) -> tuple[dic
             response = bound.invoke(
                 [
                     ("system", "Return one extraction per id. Record explicit skills only."),
-                    ("human", json.dumps({"scope": role, "postings": chunk})),
+                    (
+                        "human",
+                        json.dumps(
+                            {"batch_id": f"batch-{offset}", "scope": role, "postings": chunk}
+                        ),
+                    ),
                 ]
             )
             counts[json_outcome(response["raw"])] += 1
             parsed = response["parsed"]
             if (
                 not parsed
-                or {r.id for r in parsed.rows} != {r["id"] for r in chunk}
-                or len(parsed.rows) != len(chunk)
+                or {r.id for r in parsed.results} != {r["id"] for r in chunk}
+                or len(parsed.results) != len(chunk)
             ):
                 counts["invalid_batch"] += 1
                 continue
             skills.update(
-                {r.id: sorted({skill_name(s) for s in r.canonical_skills}) for r in parsed.rows}
+                {r.id: sorted({skill_name(s) for s in r.canonical_skills}) for r in parsed.results}
             )
     observable = counts["valid"] + counts["invalid"]
     return skills, {

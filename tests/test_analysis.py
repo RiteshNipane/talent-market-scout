@@ -142,7 +142,7 @@ def test_graph_fanout_and_cap(
     # Seed existing rows as if resuming with previously fetched pages. The normal graph fetches one more.
     config = {"configurable": {"thread_id": "large"}}
     state = graph.invoke({"raw_request": "Javascript Developer", "postings": rows}, config)
-    assert len(state["batch_analyses"]) == min(n + 1, 500)
+    assert sum(len(batch["results"]) for batch in state["batch_analyses"]) == min(n + 1, 500)
     assert state["retry_count"] == 0
     assert len(route_after_dedupe(state)) == (expected + 39) // 40
     assert all(

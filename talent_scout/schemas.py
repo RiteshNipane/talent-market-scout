@@ -51,22 +51,35 @@ class Posting(BaseModel):
     disclosed: bool = False
 
 
-class Extraction(BaseModel):
-    """Record what a snippet actually says about one posting."""
+class PostingAnalysis(BaseModel):
+    """Extract only claims supported by one listing."""
 
-    id: str
-    is_relevant: bool
-    canonical_skills: list[str] = Field(default_factory=list, max_length=30)
-    seniority: str = ""
-    work_mode: str = ""
-    pay_period_hint: Literal["annual", "monthly", "hourly", "unknown", "other"] = "unknown"
-    currency_hint: str = ""
+    id: str = Field(description="Exact posting ID from the input chunk.")
+    is_relevant: bool = Field(description="Whether the posting matches the requested hiring scope.")
+    canonical_skills: list[str] = Field(
+        default_factory=list,
+        max_length=30,
+        description="Distinct explicitly stated skills using canonical names.",
+    )
+    seniority: Literal["junior", "mid", "senior", "lead", "unknown"] = Field(
+        default="unknown", description="Seniority explicitly stated in the listing."
+    )
+    work_mode: Literal["remote", "hybrid", "onsite", "unknown"] = Field(
+        default="unknown", description="Explicit work arrangement."
+    )
+    pay_period_hint: Literal["hour", "day", "month", "year", "unknown"] = Field(
+        default="unknown", description="Period explicitly associated with the listed pay."
+    )
+    currency_hint: str | None = Field(
+        default=None, description="Explicit ISO currency code, or null if absent."
+    )
 
 
-class Batch(BaseModel):
-    """Validate the shape of a parallel extraction response."""
+class BatchAnalysis(BaseModel):
+    """Associate parallel extraction results with their dispatched batch."""
 
-    rows: list[Extraction]
+    batch_id: str = Field(description="Copy the dispatched batch identifier exactly.")
+    results: list[PostingAnalysis] = Field(description="One extraction per supplied posting ID.")
 
 
 class Insight(BaseModel):

@@ -10,7 +10,13 @@ import httpx
 from langchain_core.messages import AIMessage, ToolMessage
 from langchain_core.runnables import RunnableLambda
 
-from talent_scout.schemas import Batch, Extraction, MarketBrief, ParsedRequest, SearchPlan
+from talent_scout.schemas import (
+    BatchAnalysis,
+    PostingAnalysis,
+    MarketBrief,
+    ParsedRequest,
+    SearchPlan,
+)
 from talent_scout.tools.adzuna import make_search_tool
 from talent_scout.tools.cache import reserve_evaluation_call
 
@@ -38,12 +44,12 @@ def replay_request(payload: dict) -> ParsedRequest:
     return ParsedRequest(role=role)
 
 
-def replay_extraction(row: dict) -> Extraction:
+def replay_extraction(row: dict) -> PostingAnalysis:
     """Use literal skill mentions in the title-filtered replay, avoiding invented measurements."""
-    text = f"{row['title']} {row['description']}"
+    text = f"{row['title']} {row['snippet']}"
     vocabulary = ("JavaScript", "Python", "SQL", "Excel", "Power BI", "AWS", "PostgreSQL")
     skills = [s for s in vocabulary if re.search(rf"\b{re.escape(s)}\b", text, re.I)]
-    return Extraction(id=row["id"], is_relevant=True, canonical_skills=skills)
+    return PostingAnalysis(id=row["id"], is_relevant=True, canonical_skills=skills)
 
 
 class FixtureModel:
@@ -55,8 +61,11 @@ class FixtureModel:
         def respond(messages: list) -> BaseModel:
             """Return deterministic typed fixture data."""
             payload = json.loads(messages[-1][1])
-            if schema is Batch:
-                return Batch(rows=[replay_extraction(row) for row in payload["postings"]])
+            if schema is BatchAnalysis:
+                return BatchAnalysis(
+                    batch_id=payload["batch_id"],
+                    results=[replay_extraction(row) for row in payload["postings"]],
+                )
             if schema is MarketBrief:
                 return MarketBrief.model_validate(payload["computed_brief"])
             if schema is ParsedRequest:

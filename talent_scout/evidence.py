@@ -48,7 +48,10 @@ def age_days(created: str, today: date) -> int | None:
 
 def build_ledger(state: dict, local: str, factor: float, now: datetime) -> list[dict]:
     """Join by ID in fetch order so worker completion order cannot change statistics."""
-    extracted = {row["id"]: row for row in state["batch_analyses"]}
+    # Older saved analyses contained flat rows rather than named batches.
+    extracted = {
+        row["id"]: row for batch in state["batch_analyses"] for row in batch.get("results", [batch])
+    }
     ledger = []
     for row in state["relevant"][:MAX_ANALYSED]:
         facts = extracted.get(row["id"])

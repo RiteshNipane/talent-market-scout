@@ -17,7 +17,7 @@ from langchain.chat_models import init_chat_model
 from langchain_core.language_models import BaseChatModel
 from langchain_core.rate_limiters import InMemoryRateLimiter
 from langchain_core.runnables import Runnable, RunnableLambda
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 from tenacity import Retrying, retry_if_exception, stop_after_attempt, wait_exponential
 
 from .config import MODEL_ATTEMPTS, PROVIDER_RPM, ROOT, TIMEOUT, TOKEN_LIMIT
@@ -95,6 +95,11 @@ def checked_output(
             value = retry(bound.invoke, messages)
             if schema:
                 value = schema.model_validate(value)
+            if (
+                node == "analyze_batch"
+                and value.batch_id != json.loads(original[-1][1])["batch_id"]
+            ):
+                raise ValueError("Return the supplied batch_id exactly")
             if node == "write_brief":
                 validate_draft(value, json.loads(original[-1][1]))
             return value
@@ -102,6 +107,10 @@ def checked_output(
             if attempt or not schema:
                 raise
             cause = str(exc)[:140] if type(exc) is ValueError else type(exc).__name__
+            if isinstance(exc, ValidationError):
+                cause = ", ".join(
+                    f"{e['loc']}: {e['type']}" for e in exc.errors(include_input=False)[:4]
+                )
             messages = [
                 ("system", original[0][1] + f" Previous output failed: {cause}. Correct it."),
                 original[-1],

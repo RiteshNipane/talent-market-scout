@@ -6,7 +6,7 @@ from langchain_core.runnables import Runnable
 from langchain_core.messages import HumanMessage, AIMessage
 from talent_scout.llm import candidates, get_model, structured
 from talent_scout.nodes.analyze import analyze_batch
-from talent_scout.schemas import Batch, ParsedRequest
+from talent_scout.schemas import BatchAnalysis, ParsedRequest
 from talent_scout.tools.adzuna import make_search_tool
 
 
@@ -39,10 +39,10 @@ def check_provider(provider: str) -> None:
         for i in range(5)
     ]
     result = analyze_batch(
-        {"rows": rows, "scope": {"role": "Data Analyst"}},
-        bound_node(provider, "analyze_batch", schema=Batch),
+        {"batch_id": "smoke", "rows": rows, "scope": {"role": "Data Analyst"}},
+        bound_node(provider, "analyze_batch", schema=BatchAnalysis),
     )
-    if len(result.get("batch_analyses", [])) != 5:
+    if sum(len(b["results"]) for b in result.get("batch_analyses", [])) != 5:
         raise ValueError("Expected five matching extractions")
 
 
