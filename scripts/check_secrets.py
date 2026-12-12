@@ -21,6 +21,20 @@ def check(root: Path) -> bool:
     """Scan Git's file list, including untracked files, without echoing matching contents."""
     values = dotenv_values(root / ".env", interpolate=False)
     secrets = [v.encode() for name, v in values.items() if name in KEY_NAMES and v]
+    if not secrets:
+        return True
+    # A cleaned-up working copy can still have the secret staged. Pass values via stdin
+    # so they never appear in the process command line or a temporary pattern file.
+    staged = subprocess.run(
+        ["git", "grep", "--cached", "-q", "-F", "-f", "-"],
+        cwd=root,
+        input=b"\n".join(secrets) + b"\n",
+        stderr=subprocess.DEVNULL,
+    )
+    if staged.returncode == 0:
+        return False
+    if staged.returncode != 1:
+        raise OSError("Cannot scan the Git index")
     paths = subprocess.check_output(
         ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"], cwd=root
     )

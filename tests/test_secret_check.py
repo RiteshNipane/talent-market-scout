@@ -20,3 +20,7 @@ def test_scan_includes_tracked_and_untracked_but_respects_ignores(tmp_path: Path
     assert not check(tmp_path)
     subprocess.run(["git", "add", "report.md"], cwd=tmp_path, check=True)
     assert not check(tmp_path)
+    report.write_text("redacted")
+    assert not check(tmp_path)
+    subprocess.run(["git", "add", "report.md"], cwd=tmp_path, check=True)
+    assert check(tmp_path)
