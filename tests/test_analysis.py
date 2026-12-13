@@ -60,7 +60,7 @@ def test_confidence(n: int, coverage: float, thin: bool, level: str) -> None:
 def test_skill_denominator_and_quartiles() -> None:
     """Recalculate the posting-level votes and pay quartiles on a known ledger."""
     rows, extracted = [], []
-    for i, pay in enumerate([20000, 30000, 40000, 50000, 900000]):
+    for i, pay in enumerate([200000, 300000, 400000, 500000, 9000000]):
         row = parse_row(
             {
                 "id": str(i),
@@ -84,7 +84,7 @@ def test_skill_denominator_and_quartiles() -> None:
         )
     state = {
         "batch_analyses": extracted,
-        "search_plan": {"country": "gb", "min_relevant": 30, "target_postings": 100},
+        "search_plan": {"country": "in", "min_relevant": 30, "target_postings": 100},
         "parsed_request": {"currency": ""},
         "relevant": rows,
     }
@@ -98,10 +98,10 @@ def test_skill_denominator_and_quartiles() -> None:
         }
     ]
     assert stats["salary_band"] == {
-        "low": 27500,
-        "median": 35000,
-        "high": 42500,
-        "currency": "GBP",
+        "low": 275000,
+        "median": 350000,
+        "high": 425000,
+        "currency": "INR",
         "period": "annual",
     }
     assert stats["n_disclosed"] == 5 and stats["pay_used"] == 4 and stats["outliers"] == 1
@@ -114,7 +114,7 @@ def test_dedupe_exact_fuzzy_and_irrelevant() -> None:
         {
             "id": "a",
             "title": "Senior Data Analyst",
-            "location": {"display_name": "Austin"},
+            "location": {"display_name": "Bangalore"},
             "company": {"display_name": "Test Co"},
             "description": "Design market analyses for customers",
         }
@@ -140,21 +140,17 @@ def test_graph_fanout_and_cap(
     for key in ["ADZUNA_APP_ID", "ADZUNA_APP_KEY"]:
         monkeypatch.setenv(key, "fixture")
     rows = [
-        parse_row(
-            {"id": str(i), "title": "Javascript Developer", "company": {"display_name": str(i)}}
-        )
+        parse_row({"id": str(i), "title": "Data Analyst", "company": {"display_name": str(i)}})
         for i in range(n)
     ]
     graph = build_graph(model=FixtureModel(), search=fixture_tool(tmp_path))
     # Seed existing rows as if resuming with previously fetched pages. The normal graph fetches one more.
     config = {"configurable": {"thread_id": "large"}}
-    state = graph.invoke({"raw_request": "Javascript Developer", "postings": rows}, config)
+    state = graph.invoke({"raw_request": "Data Analyst", "postings": rows}, config)
     assert sum(len(batch["results"]) for batch in state["batch_analyses"]) == min(n + 1, 500)
     assert state["retry_count"] == 0
     assert len(route_after_dedupe(state)) == (expected + 39) // 40
-    assert all(
-        job.arg["scope"]["role"] == "Javascript Developer" for job in route_after_dedupe(state)
-    )
+    assert all(job.arg["scope"]["role"] == "Data Analyst" for job in route_after_dedupe(state))
     assert len(state["market_stats"]["ledger"]) == min(n + 1, 500)
     assert MarketBrief.model_validate(state["brief"]).metadata.run_id == "large"
 
@@ -184,10 +180,10 @@ def test_thin_and_malformed_writer(tmp_path: Path, monkeypatch: pytest.MonkeyPat
     monkeypatch.setenv("ADZUNA_APP_KEY", "fixture")
     monkeypatch.setenv("ADZUNA_APP_ID", "fixture")
     model = BadWriter()
-    result = drive(build_graph(model=model, search=fixture_tool(tmp_path)), "Javascript Developer")
+    result = drive(build_graph(model=model, search=fixture_tool(tmp_path)), "Data Analyst")
     assert model.tries == 2
     assert result["brief"]["run_notes"]["retries_used"] == 2
     assert "9999" not in result["brief_markdown"]
     assert "deterministic brief" in result["brief_markdown"]
     assert "Thin data" in result["brief_markdown"]
-    assert result["brief"]["insights"][0]["evidence_posting_ids"] == ["adzuna:129698749"]
+    assert result["brief"]["insights"][0]["evidence_posting_ids"] == ["adzuna:5969568911"]

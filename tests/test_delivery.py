@@ -19,7 +19,7 @@ def test_quota_counts_retries_across_runs(tmp_path: Path, monkeypatch: pytest.Mo
     monkeypatch.setenv("ADZUNA_APP_KEY", "offline")
     graph = build_graph(model=FixtureModel(), search=fixture_tool(tmp_path, 429))
     for expected in (2, 0):
-        state = drive(graph, "Javascript Developer")
+        state = drive(graph, "Data Analyst")
         assert state["fetch_log"][0]["http_attempts"] == expected
         assert "allowance exhausted" in state["errors"][0]
 
@@ -30,19 +30,17 @@ def test_edit_plan_before_first_fetch(tmp_path: Path, monkeypatch: pytest.Monkey
     monkeypatch.setenv("ADZUNA_APP_KEY", "offline")
     graph = build_graph(model=FixtureModel(), search=fixture_tool(tmp_path))
     config = {"configurable": {"thread_id": "review"}, "recursion_limit": 150}
-    state = graph.invoke(
-        {"raw_request": "Javascript Developer", "require_plan_approval": True}, config
-    )
+    state = graph.invoke({"raw_request": "Data Analyst", "require_plan_approval": True}, config)
     assert state["__interrupt__"][0].value["kind"] == "plan"
     assert state["fetch_log"] == []
-    state = graph.invoke(Command(resume={"where": "Marlow", "min_relevant": 1}), config)
+    state = graph.invoke(Command(resume={"where": "Bangalore", "min_relevant": 1}), config)
     assert state["plan_approved"] and state["retry_count"] == 0
-    assert state["fetch_log"][0]["query"]["where"] == "Marlow"
+    assert state["fetch_log"][0]["query"]["where"] == "Bangalore"
     folder = tmp_path / "report"
     save_run(folder, state, {})
     brief = json.loads((folder / "brief.json").read_text(encoding="utf8"))
     assert brief["metadata"]["run_id"] == "review"
-    assert brief["market_stats"]["ledger"][0]["salary_max"] == 55000
+    assert brief["market_stats"]["ledger"][0]["salary_max"] == 1200000
     assert (folder / "brief.md").read_text(encoding="utf8") == state["brief_markdown"]
 
 
@@ -54,9 +52,9 @@ def test_ui_through_both_pauses(tmp_path: Path, monkeypatch: pytest.MonkeyPatch)
     monkeypatch.setattr("talent_scout.graph.build_graph", lambda: graph)
     path = Path(__file__).parents[1] / "app/streamlit_app.py"
     app = AppTest.from_file(str(path), default_timeout=15).run()
-    app.text_area[0].set_value("engineer in Marlow")
+    app.text_area[0].set_value("engineer in Bangalore")
     app.button[-1].click().run()
-    app.text_input[0].set_value("Javascript Developer")
+    app.text_input[0].set_value("Data Analyst")
     app.button[-1].click().run()
     assert app.subheader[0].value == "Review search plan"
     app.button[-1].click().run()
@@ -72,7 +70,7 @@ def test_transport_exhaustion_completes_bounded_widening(
     monkeypatch.setenv("ADZUNA_APP_KEY", "offline")
     state = drive(
         build_graph(model=FixtureModel(), search=fixture_tool(tmp_path, 429)),
-        "Javascript Developer",
+        "Data Analyst",
     )
     assert len(state["fetch_log"]) == 3
     assert state["brief"]["run_notes"]["errors"]

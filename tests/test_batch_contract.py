@@ -76,14 +76,12 @@ def test_450_postings_one_failed_send_still_completes(tmp_path) -> None:
             return RunnableLambda(respond)
 
     rows = [
-        parse_row(
-            {"id": str(i), "title": "Javascript Developer", "company": {"display_name": str(i)}}
-        )
+        parse_row({"id": str(i), "title": "Data Analyst", "company": {"display_name": str(i)}})
         for i in range(449)
     ]
     graph = build_graph(model=OneFailure(), search=fixture_tool(tmp_path))
     result = graph.invoke(
-        {"raw_request": "Javascript Developer", "postings": rows},
+        {"raw_request": "Data Analyst", "postings": rows},
         {"configurable": {"thread_id": "450"}},
     )
     stats = result["market_stats"]

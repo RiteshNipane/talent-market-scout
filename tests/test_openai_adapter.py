@@ -46,3 +46,21 @@ def test_nvidia_wire_schema() -> None:
         )
         result, receipt = bound.invoke("Select a page")
         assert result.content == "done" and receipt["provider"] == "nvidia"
+
+
+def test_nvidia_is_opt_in_for_the_default_provider_chain(monkeypatch) -> None:
+    """Keep NVIDIA available for explicit checks without making it a default fallback."""
+    from talent_scout import llm
+
+    for key in ("GEMINI_API_KEY", "GROQ_API_KEY"):
+        monkeypatch.setenv(key, "")
+    monkeypatch.setenv("NVIDIA_API_KEY", "fixture-key")
+    monkeypatch.setenv("NVIDIA_INTAKE_MODEL", "fixture-model")
+    monkeypatch.setenv("SCOUT_ENABLE_NVIDIA", "0")
+    monkeypatch.setattr(llm, "init_chat_model", lambda *_args, **_kwargs: object())
+
+    assert llm.candidates("intake") == []
+
+    monkeypatch.setenv("SCOUT_ENABLE_NVIDIA", "1")
+    candidates = llm.candidates("intake")
+    assert [(provider, model) for provider, model, _ in candidates] == [("nvidia", "fixture-model")]

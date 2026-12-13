@@ -8,7 +8,7 @@ import time
 from contextlib import closing
 from pathlib import Path
 from tempfile import NamedTemporaryFile
-from ..config import ADZUNA_PER_MINUTE, CACHE_HOURS
+from ..config import ADZUNA_PER_MINUTE, CACHE_HOURS, MAX_LIVE_CALLS_PER_RUN
 
 
 def evaluation_limit() -> int:
@@ -55,6 +55,75 @@ def reserve_evaluation_call(folder: Path, now: float | None = None) -> None:
         if recent >= ADZUNA_PER_MINUTE:
             raise ValueError("Local Adzuna limit of five attempts per minute reached.")
         db.execute("INSERT INTO calls (sent_at) VALUES (?)", (stamp,))
+
+
+def reserve_source_call(
+    folder: Path,
+    run_id: str,
+    source: str,
+    now: float | None = None,
+    *,
+    include_adzuna_budget: bool = True,
+    limit: int | None = None,
+) -> None:
+    """Reserve one real HTTP attempt atomically against source and Adzuna budgets."""
+    if not run_id:
+        raise ValueError("A graph thread ID is required for the live-call budget.")
+    limit = MAX_LIVE_CALLS_PER_RUN if limit is None else limit
+    folder.mkdir(parents=True, exist_ok=True)
+    with closing(sqlite3.connect(folder / "evaluation.sqlite3")) as db, db:
+        db.execute("BEGIN IMMEDIATE")
+        db.execute("CREATE TABLE IF NOT EXISTS calls (attempt INTEGER PRIMARY KEY)")
+        if "sent_at" not in {row[1] for row in db.execute("PRAGMA table_info(calls)")}:
+            db.execute("ALTER TABLE calls ADD COLUMN sent_at REAL")
+        db.execute(
+            "CREATE TABLE IF NOT EXISTS run_calls ("
+            "run_id TEXT NOT NULL, source TEXT NOT NULL, attempts INTEGER NOT NULL, "
+            "PRIMARY KEY (run_id, source))"
+        )
+        used = db.execute(
+            "SELECT attempts FROM run_calls WHERE run_id = ? AND source = ?",
+            (run_id, source),
+        ).fetchone()
+        if used and used[0] >= limit:
+            raise ValueError(f"{source.title()} per-run live-call budget exhausted.")
+
+        stamp = time.time() if now is None else now
+        if source == "adzuna" and include_adzuna_budget:
+            allowance = evaluation_limit()
+            sent = db.execute("SELECT COUNT(*) FROM calls").fetchone()[0]
+            if sent >= allowance:
+                raise ValueError("Local Adzuna evaluation allowance exhausted.")
+            recent = db.execute(
+                "SELECT COUNT(*) FROM calls WHERE sent_at > ?", (stamp - 60,)
+            ).fetchone()[0]
+            if recent >= ADZUNA_PER_MINUTE:
+                raise ValueError("Local Adzuna limit of five attempts per minute reached.")
+            db.execute("INSERT INTO calls (sent_at) VALUES (?)", (stamp,))
+
+        db.execute(
+            "INSERT INTO run_calls (run_id, source, attempts) VALUES (?, ?, 1) "
+            "ON CONFLICT(run_id, source) DO UPDATE SET attempts = attempts + 1",
+            (run_id, source),
+        )
+
+
+def remaining_source_calls(folder: Path, run_id: str, source: str) -> int:
+    """Return this thread's remaining HTTP-attempt allowance without creating storage."""
+    path = folder / "evaluation.sqlite3"
+    if not path.is_file():
+        return MAX_LIVE_CALLS_PER_RUN
+    with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)) as db:
+        exists = db.execute(
+            "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'run_calls'"
+        ).fetchone()
+        if not exists:
+            return MAX_LIVE_CALLS_PER_RUN
+        row = db.execute(
+            "SELECT attempts FROM run_calls WHERE run_id = ? AND source = ?",
+            (run_id, source),
+        ).fetchone()
+    return max(0, MAX_LIVE_CALLS_PER_RUN - (row[0] if row else 0))
 
 
 def page_path(folder: Path, country: str, page: int, params: dict) -> Path:

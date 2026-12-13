@@ -93,9 +93,9 @@ def test_two_inconclusive_rounds_end_in_assumptions(tmp_path: Path) -> None:
 
 
 def test_tool_budget_and_artifact_split(tmp_path: Path) -> None:
-    """Even an agent that keeps requesting pages stops at six per search round."""
+    """Stop each search round at six calls and cap live source attempts at MAX_LIVE_CALLS_PER_RUN."""
     from langchain_core.messages import AIMessage, ToolMessage
-    from talent_scout.config import MAX_CALLS
+    from talent_scout.config import MAX_CALLS, MAX_LIVE_CALLS_PER_RUN
 
     class Persistent(FixtureModel):
         """Exercise the hard tool-call budget against a persistent model."""
@@ -111,7 +111,7 @@ def test_tool_budget_and_artifact_split(tmp_path: Path) -> None:
                         {
                             "id": f"p{page}",
                             "name": "search_jobs",
-                            "args": {"title": "Javascript Developer", "page": page},
+                            "args": {"title": "Data Analyst", "page": page},
                         }
                     ],
                 )
@@ -120,14 +120,22 @@ def test_tool_budget_and_artifact_split(tmp_path: Path) -> None:
 
     graph = build_graph(model=Persistent(), search=fixture_tool(tmp_path))
     state = graph.invoke(
-        {"raw_request": "Javascript Developer"},
+        {"raw_request": "Data Analyst"},
         {"configurable": {"thread_id": "budget"}, "recursion_limit": 150},
     )
-    assert state["tool_calls_this_round"] == MAX_CALLS
-    assert len(state["fetch_log"]) == MAX_CALLS * 3
+    round_one = [p for p in state["fetch_log"] if p["query"]["max_days_old"] == 30]
+    assert len(round_one) == MAX_CALLS
+    assert sum(p["http_attempts"] for p in state["fetch_log"]) == MAX_LIVE_CALLS_PER_RUN
+    assert any(
+        attempt["outcome"] == "budget"
+        for page in state["fetch_log"]
+        for attempt in page.get("attempts", [])
+    )
     assert len(state["postings"]) == 1
+    assert state["postings"][0]["id"] == "adzuna:5969568911"
     tools = [m for m in state["messages"] if isinstance(m, ToolMessage)]
-    assert tools[0].artifact["rows"][0]["id"] == "adzuna:129698749"
+    assert tools and "rows" in tools[0].artifact
+    assert tools[0].artifact["log"]["attempts"][0]["outcome"] == "budget"
     assert "salary_min" not in tools[0].content
     assert state["model_calls"][-1]["node"] == "write_brief"
 

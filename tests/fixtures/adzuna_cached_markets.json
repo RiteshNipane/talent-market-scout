@@ -24,10 +24,10 @@
     ]
   },
   {
-    "country": "us",
+    "country": "in",
     "query": {
       "what": "Software Engineer",
-      "where": "Austin, Texas",
+      "where": "Hyderabad",
       "max_days_old": 30,
       "distance": 10,
       "results_per_page": 50
@@ -35,16 +35,16 @@
     "results": [
       {
         "id": "5996272974",
-        "title": "Confluent - Staff Software Engineer - Infrastructure",
+        "title": "Software Engineer - Infrastructure",
         "created": "2026-12-09T12:05:45Z",
-        "salary_min": 161000,
-        "salary_max": 299000,
+        "salary_min": 1600000,
+        "salary_max": 2400000,
         "salary_is_predicted": "0",
         "company": {
-          "display_name": "IBM"
+          "display_name": "IBM India"
         },
         "location": {
-          "display_name": "Austin, Travis County"
+          "display_name": "Hyderabad, Telangana"
         }
       }
     ]

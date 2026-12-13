@@ -12,6 +12,7 @@ from langgraph.types import Command
 
 from talent_scout.config import CONCURRENCY, missing_keys, offline_enabled
 from talent_scout.graph import build_graph
+from talent_scout.tools.diagnostics import format_run_log
 
 
 def drive(graph: CompiledStateGraph, request: str, ask: Callable[[str], str] = input) -> dict:
@@ -41,7 +42,7 @@ def main() -> None:
     parser.add_argument(
         "--offline",
         action="store_true",
-        help="Use cached postings or the historical Marlow fixture with a scripted model.",
+        help="Use cached postings or the local Bangalore India fixture with a scripted model.",
     )
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(message)s")
@@ -80,7 +81,11 @@ def save_run(folder: Path, state: dict, usage: dict) -> None:
     )
     (folder / "brief.md").write_text(state["brief_markdown"], encoding="utf8")
     (folder / "run_log.md").write_text(
-        "# Fetch log\n\n```json\n" + json.dumps(state["fetch_log"], indent=2) + "\n```\n",
+        format_run_log(
+            state.get("fetch_log", []),
+            status="COMPLETE",
+            errors=state.get("errors", []),
+        ),
         encoding="utf8",
     )
 

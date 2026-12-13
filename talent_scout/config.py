@@ -5,24 +5,6 @@ from dotenv import load_dotenv
 
 COUNTRY_CURRENCY = {
     "in": "INR",
-    "us": "USD",
-    "gb": "GBP",
-    "ca": "CAD",
-    "au": "AUD",
-    "de": "EUR",
-    "fr": "EUR",
-    "nl": "EUR",
-    "at": "EUR",
-    "be": "EUR",
-    "it": "EUR",
-    "br": "BRL",
-    "mx": "MXN",
-    "nz": "NZD",
-    "pl": "PLN",
-    "sg": "SGD",
-    "za": "ZAR",
-    "ch": "CHF",
-    "es": "EUR",
 }
 # More than two follow-ups is disruptive during an interactive interview.
 MAX_QUESTIONS = 2
@@ -43,6 +25,10 @@ HIGH_COVERAGE = 0.60
 MEDIUM_COVERAGE = 0.30
 # Request up to 50 listings in a single quota unit.
 PAGE_SIZE = 50
+# Limit live provider HTTP attempts per source and graph thread, including retries.
+# Ten allows the observed five-title India search (5 pages across 5 planned title variants)
+# plus bounded fallback/retry headroom. Enforced per (run_id, source) in tools/cache.py.
+MAX_LIVE_CALLS_PER_RUN = 10
 # Cap actual Adzuna HTTP attempts in any rolling minute across this workspace.
 ADZUNA_PER_MINUTE = 5
 # Retry temporary transport failures twice after the initial attempt.
@@ -114,7 +100,7 @@ def missing_keys() -> list[str]:
     if offline_enabled():
         return []
     adzuna_ready = all(os.getenv(k) for k in ("ADZUNA_APP_ID", "ADZUNA_APP_KEY"))
-    jooble_ready = any(os.getenv(k) for k in ("JOOBLE_API_KEY", "JOOBLE_INDIA_API_KEY"))
+    jooble_ready = bool(os.getenv("JOOBLE_INDIA_API_KEY"))
     missing = [] if adzuna_ready or jooble_ready else ["a configured jobs source"]
     if not any(os.getenv(k + "_API_KEY") for k in ("GEMINI", "GROQ", "NVIDIA")):
         missing.append("a configured model provider")

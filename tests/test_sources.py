@@ -48,10 +48,15 @@ def invoke_search(tool, country: str, location: str | None = None) -> tuple[str,
         "postings": [],
         "messages": [],
     }
-    return tool.func(title="Data Analyst", page=1, state=state)
+    return tool.func(
+        title="Data Analyst",
+        page=1,
+        state=state,
+        config={"configurable": {"thread_id": "test-thread"}},
+    )
 
 
-@pytest.mark.parametrize("market", MARKETS, ids=["bangalore", "austin"])
+@pytest.mark.parametrize("market", MARKETS, ids=["bangalore", "hyderabad"])
 def test_replay_original_market_cache(tmp_path: Path, market: dict) -> None:
     """Replay a stale page under its original hash without consuming a quota reservation."""
     params = market["query"]
@@ -98,7 +103,7 @@ def test_conflicting_ids_and_shared_adverts() -> None:
             "id": "1",
             "title": "Data Analyst",
             "company": {"display_name": "One"},
-            "location": {"display_name": "Austin"},
+            "location": {"display_name": "Bangalore"},
         }
     )
     repost = original | {"source": "jooble", "id": "jooble:2"}
@@ -138,21 +143,11 @@ def test_cache_namespaces_and_query_normalization(tmp_path: Path) -> None:
     assert first != source_page_path(tmp_path, "adzuna", "in", 1, query | {"distance": 50})
 
 
-@pytest.mark.parametrize(
-    ("country", "credential", "endpoint"),
-    [
-        ("in", "india-secret", "https://in.jooble.org/api/india-secret"),
-        ("us", "us-secret", "https://jooble.org/api/us-secret"),
-    ],
-)
-def test_country_routes_to_matching_jooble_key_and_endpoint(
+def test_india_routes_to_jooble_india_key_and_endpoint(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
-    country: str,
-    credential: str,
-    endpoint: str,
 ) -> None:
-    """Use the initial market country to select its country-scoped Jooble credential."""
+    """Route India searches to Jooble India with JOOBLE_INDIA_API_KEY."""
     monkeypatch.setenv("JOBS_SOURCE", "auto")
     request = {}
 
@@ -167,9 +162,9 @@ def test_country_routes_to_matching_jooble_key_and_endpoint(
                         "id": 12,
                         "title": "Data Analyst",
                         "company": "Acme",
-                        "location": "Test City",
+                        "location": "Bengaluru",
                         "snippet": "Python and SQL",
-                        "salary": "$85k",
+                        "salary": "8-12 LPA",
                         "updated": "2026-12-01T00:00:00Z",
                     }
                 ],
@@ -180,26 +175,40 @@ def test_country_routes_to_matching_jooble_key_and_endpoint(
         tmp_path,
         get=unexpected_network,
         post=post,
-        credentials={"JOOBLE_INDIA_API_KEY" if country == "in" else "JOOBLE_API_KEY": credential},
+        credentials={"JOOBLE_INDIA_API_KEY": "india-secret"},
         reserve=lambda _: None,
     )
-    _, artifact = invoke_search(tool, country)
-    assert request["url"] == endpoint
-    assert request["json"] == {
-        "keywords": "Data Analyst",
-        "location": "Bengaluru" if country == "in" else "Austin",
-        "page": 1,
-    }
+    _, artifact = invoke_search(tool, "in", "Bengaluru")
+    assert request["url"] == "https://in.jooble.org/api/india-secret"
+    assert request["json"] == {"keywords": "Data Analyst", "location": "Bengaluru", "page": 1}
     assert artifact["rows"][0]["id"] == "jooble:12"
     assert artifact["rows"][0]["source"] == "jooble"
     assert artifact["log"]["source"] == "jooble"
 
 
-def test_other_country_routes_directly_to_adzuna(
+@pytest.mark.parametrize("country", ["us", "gb"])
+def test_non_india_country_is_rejected_without_network(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, country: str
+) -> None:
+    """Reject non-India countries cleanly before calling any job source."""
+    monkeypatch.setenv("JOBS_SOURCE", "auto")
+    tool = make_search_tool(
+        tmp_path,
+        get=unexpected_network,
+        post=unexpected_network,
+        credentials={"JOOBLE_INDIA_API_KEY": "india-secret", "app_id": "a", "app_key": "b"},
+        reserve=lambda _: None,
+    )
+    _, artifact = invoke_search(tool, country, "Austin")
+    assert artifact["rows"] == []
+    assert "supported country" in artifact["log"]["error"]
+
+
+def test_adzuna_selection_routes_india_directly_to_adzuna(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Use Adzuna for a country with no configured Jooble market endpoint."""
-    monkeypatch.setenv("JOBS_SOURCE", "auto")
+    """Use Adzuna India directly when JOBS_SOURCE=adzuna."""
+    monkeypatch.setenv("JOBS_SOURCE", "adzuna")
     calls = []
 
     def get(url: str, **kwargs: object) -> FakeResponse:
@@ -209,10 +218,10 @@ def test_other_country_routes_directly_to_adzuna(
             {
                 "results": [
                     {
-                        "id": "gb-1",
+                        "id": "in-1",
                         "title": "Data Analyst",
                         "company": {"display_name": "Acme"},
-                        "location": {"display_name": "London"},
+                        "location": {"display_name": "Pune"},
                         "description": "Python and SQL",
                         "created": "2026-12-01",
                     }
@@ -227,9 +236,9 @@ def test_other_country_routes_directly_to_adzuna(
         credentials={"app_id": "fixture", "app_key": "fixture"},
         reserve=lambda _: None,
     )
-    _, artifact = invoke_search(tool, "gb")
-    assert len(calls) == 1 and "/gb/search/1" in calls[0]
-    assert artifact["rows"][0]["id"] == "adzuna:gb-1"
+    _, artifact = invoke_search(tool, "in", "Pune")
+    assert len(calls) == 1 and "/in/search/1" in calls[0]
+    assert artifact["rows"][0]["id"] == "adzuna:in-1"
     assert artifact["log"]["source"] == "adzuna"
 
 
@@ -373,25 +382,25 @@ def test_jooble_fields_map_to_source_prefixed_posting() -> None:
             "id": 123,
             "title": "Data Analyst",
             "company": "Acme",
-            "location": "Austin",
+            "location": "Bengaluru",
             "snippet": "SQL and Python",
-            "salary": "$100k - $120k per year",
+            "salary": "INR 8-12 LPA",
             "updated": "2026-12-01T00:00:00Z",
         },
-        "us",
-        "Austin",
+        "in",
+        "Bengaluru",
     )
     assert posting.id == "jooble:123"
     assert posting.created == "2026-12-01T00:00:00Z"
     assert posting.salary_source == "listed" and posting.disclosed
-    assert posting.salary_min == 100000 and posting.salary_max == 120000
+    assert posting.salary_min == 800000 and posting.salary_max == 1200000
 
 
 def test_sanitized_jooble_fixture_maps_documented_response_fields() -> None:
     """Exercise the parser against the one sanitized live response captured for this adapter."""
     fixture = json.loads((Path(__file__).parent / "fixtures/jooble_sample.json").read_text())
     row = fixture["jobs"][0]
-    posting = parse_jooble_job(row, "us", "New York")
+    posting = parse_jooble_job(row, "in", "Bangalore")
     assert posting.id == f"jooble:{row['id']}"
     assert posting.title == row["title"]
     assert posting.company == row["company"]
@@ -421,5 +430,5 @@ def test_offline_cli_uses_matching_cache_without_http(
     cli.main()
     output = capsys.readouterr().out
     assert "OFFLINE REPLAY" in output and "Bangalore" in output
-    assert f"adzuna:{market['results'][0]['id']}" in output and "Marlow" not in output
+    assert f"adzuna:{market['results'][0]['id']}" in output and "Hyderabad" not in output
     assert not (tmp_path / "evaluation.sqlite3").exists()

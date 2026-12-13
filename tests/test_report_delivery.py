@@ -45,7 +45,10 @@ class UnreliableWriter(FixtureModel):
 
 @pytest.mark.parametrize(
     "case,market,qa",
-    [("Data Analyst, Bangalore", 0, []), ("Engineer, Texas", 1, ["software engineer", "Austin"])],
+    [
+        ("Data Analyst, Bangalore", 0, []),
+        ("Engineer, India", 1, ["software engineer", "Hyderabad"]),
+    ],
 )
 def test_both_reports_export_evidence(
     tmp_path: Path, case: str, market: int, qa: list[str]

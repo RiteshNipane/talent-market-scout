@@ -20,18 +20,18 @@ def test_clear_cli_and_cache(tmp_path: Path) -> None:
     graph = build_graph(model=FixtureModel(), search=fixture_tool(tmp_path))
     for expected_hit in (False, True):
         state = drive(
-            graph, "Javascript Developer in Marlow", ask=lambda _: pytest.fail("unexpected pause")
+            graph, "Data Analyst in Bangalore", ask=lambda _: pytest.fail("unexpected pause")
         )
-        assert [p["id"] for p in state["relevant"]] == ["adzuna:129698749"]
+        assert [p["id"] for p in state["relevant"]] == ["adzuna:5969568911"]
         assert state["fetch_log"][0]["cache_hit"] == expected_hit
 
 
-@pytest.mark.parametrize("answer,expected", [("Javascript Developer", 1), ("idk", 0)])
+@pytest.mark.parametrize("answer,expected", [("Data Analyst", 1), ("idk", 0)])
 def test_pause_resume(tmp_path: Path, answer: str, expected: int) -> None:
     """Resume a clarification checkpoint and inspect the correct thread."""
     graph = build_graph(model=FixtureModel(), search=fixture_tool(tmp_path))
     config = {"configurable": {"thread_id": "interview"}, "recursion_limit": 150}
-    paused = graph.invoke({"raw_request": "engineer in Marlow"}, config)
+    paused = graph.invoke({"raw_request": "engineer in Bangalore"}, config)
     assert paused["__interrupt__"][0].value["round"] == 1
     assert not paused["fetch_log"]
     assert not graph.get_state({"configurable": {"thread_id": "different"}}).values
@@ -47,7 +47,7 @@ def test_source_failure_is_data(tmp_path: Path, status: int | str) -> None:
     """Keep HTTP failures in the audit trail without exposing query credentials."""
     state = drive(
         build_graph(model=FixtureModel(), search=fixture_tool(tmp_path, status)),
-        "Javascript Developer",
+        "Data Analyst",
     )
     assert state["errors"] and state["relevant"] == []
     assert state["fetch_log"][0]["http_attempts"] == 3

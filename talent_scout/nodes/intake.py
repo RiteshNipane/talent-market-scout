@@ -8,8 +8,28 @@ GENERIC = {"engineer", "manager", "developer", "analyst", "scientist"}
 VAGUE = {"any", "idk", "whatever", "anywhere", "i don't know", "unsure", ""}
 
 
+INDIA_CITIES = {
+    "bangalore",
+    "bengaluru",
+    "hyderabad",
+    "pune",
+    "mumbai",
+    "chennai",
+    "delhi",
+    "new delhi",
+    "ncr",
+    "delhi ncr",
+    "gurgaon",
+    "gurugram",
+    "noida",
+    "kolkata",
+    "ahmedabad",
+}
+INDIA_REGIONS = {"india", "karnataka", "telangana", "maharashtra", "tamil nadu"}
+
+
 def correct_location_and_title(request: ParsedRequest, state: dict) -> None:
-    """Keep a generic literal input and map common names even when a provider guesses."""
+    """Keep a generic literal input and map Indian cities/regions when a provider guesses."""
     # On the first turn, a generic literal request cannot be made specific by a model guess.
     if not state["qa_pairs"]:
         raw = state["raw_request"].strip()
@@ -21,27 +41,29 @@ def correct_location_and_title(request: ParsedRequest, state: dict) -> None:
             request.location = match.group(2) or ""
     request.country = request.country.strip().lower()
     location = request.location.strip().casefold()
-    if location in {"bangalore", "bengaluru"}:
+    if location in INDIA_CITIES or location in INDIA_REGIONS:
         request.country = "in"
-    if location == "india":
-        request.country = "in"
-    if location == "texas":
-        request.country = "us"
+    if location in INDIA_CITIES and request.location_scope == "unknown":
+        request.location_scope = "city"
 
 
 def questions_for(request: ParsedRequest) -> list[str]:
-    """Ask only about fields that can materially change the searched market."""
+    """Ask only about fields that can materially change the India market search."""
     location = request.location.strip().casefold()
     questions = {}
     if not request.role.strip() or request.role.strip().lower() in GENERIC:
         questions["role"] = "Which role or specialism should I search for?"
     if not location or request.country not in COUNTRY_CURRENCY:
-        questions["location"] = "Which city and country should I search?"
+        questions["location"] = (
+            "This scout covers India only. Which city in India should I search "
+            "(e.g., Bangalore, Hyderabad, Pune)?"
+        )
     elif (
-        request.location_scope in {"region", "country"}
-        or location in {"texas", "usa", "united states", "india", "uk", "california"}
+        request.location_scope in {"region", "country"} or location in INDIA_REGIONS
     ) and request.work_mode.lower() != "remote":
-        questions["location"] = "Which city should I focus on, or should I cover the whole region?"
+        questions["location"] = (
+            "Which city in India should I focus on, or should I cover the whole region?"
+        )
     for item in request.ambiguities:
         if item.field in {"role", "location", "country"}:
             questions.setdefault(item.field, item.suggested_question)
@@ -57,10 +79,10 @@ def parse_scope(state: dict, model: Runnable) -> tuple[ParsedRequest, list[dict]
             model,
             ParsedRequest,
             "Extract the hiring request using the clarification history. Use an empty string for "
-            "unknown fields. Country is the ISO two-letter country code (India=in, USA=us, UK=gb). "
-            "Flag missing or broad "
-            "role and location. Optional fields never require clarification. Respect explicit "
-            "region-wide and remote requests.",
+            "unknown fields. This tool covers India only (country code 'in'; if the user asks for "
+            "another country, keep its two-letter code so validation can ask or reject). "
+            "Flag missing or broad role and location. Optional fields never require clarification. "
+            "Respect explicit region-wide and remote requests.",
             {"request": state["raw_request"], "answers": state["qa_pairs"]},
         )
         receipts.append(receipt)

@@ -24,7 +24,7 @@ from talent_scout.tools.cache import reserve_evaluation_call
 
 
 def replay_request(payload: dict) -> ParsedRequest:
-    """Resolve the demo markets from the supplied role, location and clarification answers."""
+    """Resolve India markets from the supplied role, location and clarification answers."""
     raw = payload["request"].strip()
     answers = [pair["answer"] for pair in payload["answers"]]
     scope = " ".join([raw, *answers]).lower()
@@ -33,16 +33,21 @@ def replay_request(payload: dict) -> ParsedRequest:
         if "role" in pair["question"].lower() and pair["answer"].lower() not in {"", "idk", "any"}:
             role = re.split(r"\s+in\s+|,", pair["answer"], maxsplit=1, flags=re.I)[0].strip()
     markets = [
-        (r"\baustin\b", "Austin, Texas", "us"),
-        (r"\b(bangalore|bengaluru)\b", "Bangalore", "in"),
-        (r"\bmarlow\b", "Marlow", "gb"),
-        (r"\btexas\b", "Texas", "us"),
+        (r"\b(bangalore|bengaluru)\b", "Bangalore", "in", "city"),
+        (r"\bhyderabad\b", "Hyderabad", "in", "city"),
+        (r"\bpune\b", "Pune", "in", "city"),
+        (r"\bmumbai\b", "Mumbai", "in", "city"),
+        (r"\bchennai\b", "Chennai", "in", "city"),
+        (r"\bdelhi\b", "Delhi", "in", "city"),
+        (r"\bindia\b", "India", "in", "region"),
     ]
-    for pattern, location, country in markets:
+    for pattern, location, country, loc_scope in markets:
         if re.search(pattern, scope):
-            return ParsedRequest(role=role, location=location, country=country)
-    if raw.casefold() == "javascript developer":
-        return ParsedRequest(role=role, location="Marlow", country="gb")
+            return ParsedRequest(
+                role=role, location=location, country=country, location_scope=loc_scope
+            )
+    if raw.casefold() == "data analyst":
+        return ParsedRequest(role=role, location="Bangalore", country="in", location_scope="city")
     return ParsedRequest(role=role)
 
 
@@ -58,7 +63,7 @@ class FixtureModel:
     """Minimal adapter at the model boundary. LangGraph, ToolNode and the saver stay real."""
 
     def with_structured_output(self, schema: type[BaseModel]) -> RunnableLambda:
-        """Simulate the four schema boundaries on the documented Marlow fixture."""
+        """Simulate the four schema boundaries on the documented India fixture."""
 
         def respond(messages: list) -> BaseModel:
             """Return deterministic typed fixture data."""
@@ -109,7 +114,7 @@ class FixtureModel:
 
 
 def fixture_tool(folder: Path, status: int | str = 200) -> BaseTool:
-    """Use a local transport to replay one published source example."""
+    """Use a local transport to replay one India source example."""
     # Subset of the published example at https://developer.adzuna.com/docs/search (example 1).
     data = json.loads((Path(__file__).with_name("fixture.json")).read_text())
     # Exercise total quotas and retries without real-time sleeps in the fixture suite.
