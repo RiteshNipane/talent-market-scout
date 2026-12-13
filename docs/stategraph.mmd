@@ -1,0 +1,46 @@
+---
+config:
+  theme: dark
+  flowchart:
+    curve: linear
+    nodeSpacing: 45
+    rankSpacing: 70
+---
+flowchart LR
+    start([START]) --> intake[intake]
+    intake --> clarify_gate{Clarification needed?}
+    clarify_gate -- "yes · within question limit" --> clarify[clarify<br/>interrupt for answers]
+    clarify -->|answers resume intake| intake
+    clarify_gate -- no --> plan_search[plan_search]
+    plan_search --> approve_plan[approve_plan<br/>interrupt when approval is required]
+    approve_plan --> fetch_agent[fetch_agent]
+    fetch_agent --> tool_gate{Tool calls?}
+    tool_gate -- yes --> fetch_tools[fetch_tools<br/>ToolNode: search_jobs]
+    fetch_tools -->|tool results / next page| fetch_agent
+    tool_gate -- no --> normalize_dedupe[normalize_dedupe]
+    normalize_dedupe --> result_gate{Post-fetch route}
+    result_gate -- "below minimum · retry available" --> broaden_query[broaden_query]
+    broaden_query -->|widened search| fetch_agent
+    result_gate -- "no relevant rows" --> aggregate[aggregate]
+    result_gate -- relevant --> analyze_batch[analyze_batch<br/>LangGraph Send · parallel batches]
+    analyze_batch --> aggregate
+    aggregate --> write_brief[write_brief]
+    write_brief --> finish([END])
+
+    subgraph durable_context[State outside the node flow]
+      checkpoint[Thread checkpointer<br/>pause / resume state]
+      store[LangGraph Store<br/>cross-run preferences]
+      search[jobs search tool<br/>cache and market source routing]
+    end
+
+    classDef llm fill:#113d35,stroke:#35b894,color:#e7eef7
+    classDef user fill:#493715,stroke:#e5b75e,color:#e7eef7
+    classDef tool fill:#122f4d,stroke:#61a9ed,color:#e7eef7
+    classDef process fill:#1a2a3d,stroke:#7890aa,color:#e7eef7
+    classDef route fill:#34254e,stroke:#b99af4,color:#e7eef7
+    class intake,plan_search,fetch_agent,analyze_batch,write_brief llm
+    class clarify,approve_plan user
+    class fetch_tools tool
+    class normalize_dedupe,broaden_query,aggregate,checkpoint,store,search process
+    class clarify_gate,tool_gate,result_gate route
+

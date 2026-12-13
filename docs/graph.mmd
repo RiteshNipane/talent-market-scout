@@ -1,0 +1,40 @@
+---
+config:
+  flowchart:
+    curve: linear
+---
+graph TD;
+	__start__([<p>__start__</p>]):::first
+	intake(intake)
+	plan_search(plan_search)
+	analyze_batch(analyze_batch)
+	write_brief(write_brief)
+	fetch_agent(fetch_agent)
+	fetch_tools(fetch_tools<hr/><small><em>__tools = search_jobs</em></small>)
+	clarify(clarify)
+	approve_plan(approve_plan)
+	normalize_dedupe(normalize_dedupe)
+	broaden_query(broaden_query)
+	aggregate(aggregate)
+	__end__([<p>__end__</p>]):::last
+	__start__ --> intake;
+	aggregate --> write_brief;
+	analyze_batch --> aggregate;
+	approve_plan --> fetch_agent;
+	broaden_query --> fetch_agent;
+	clarify --> intake;
+	fetch_agent -.-> fetch_tools;
+	fetch_agent -.-> normalize_dedupe;
+	fetch_tools --> fetch_agent;
+	intake -.-> clarify;
+	intake -.-> plan_search;
+	normalize_dedupe -.-> aggregate;
+	normalize_dedupe -.-> analyze_batch;
+	normalize_dedupe -.-> broaden_query;
+	plan_search --> approve_plan;
+	write_brief --> __end__;
+	classDef default fill:#f2f0ff,line-height:1.2
+	classDef first fill-opacity:0
+	classDef last fill:#bfb6fc
+
+
