@@ -265,6 +265,64 @@ def test_exporter_prints_no_configured_secrets_and_refuses_cache_only_jooble(
     _assert_no_secrets(list(secrets.values()), terminal, run_log_md, fetch_log_json)
 
 
+def test_valid_sample_export_saves_redacted_posting_audit_data(tmp_path: Path) -> None:
+    """Keep enough source evidence to audit counts while dropping unnecessary fields."""
+    key = "jooble-sample-secret-98765"
+    posting = {
+        "id": "jooble:sample",
+        "source": "jooble",
+        "title": "Data Analyst",
+        "company": "Acme",
+        "location": "Bangalore",
+        "description": f"SQL and Python; accidental token {key}",
+        "salary_min": 100_000,
+        "internal_note": "not exported",
+    }
+    page = {
+        "source": "jooble",
+        "title": "Data Analyst",
+        "page": 1,
+        "raw": 1,
+        "http_attempts": 1,
+        "posting_ids": [posting["id"]],
+        "query": {"keywords": "Data Analyst", "location": "Bangalore", "page": 1},
+    }
+    result = {
+        "fetch_log": [page],
+        "errors": [],
+        "market_stats": {"analysed": 1},
+        "qa_pairs": [],
+        "postings": [posting],
+        "brief": {"summary": "Sample"},
+        "brief_markdown": "# Sample",
+        "model_calls": [],
+    }
+    target = tmp_path / "samples" / "clear_data-analyst-bangalore"
+
+    export_sample(
+        "clear_data-analyst-bangalore",
+        result,
+        {},
+        target,
+        credentials={"JOOBLE_INDIA_API_KEY": key},
+    )
+
+    saved = json.loads((target / "brief.json").read_text(encoding="utf8"))
+    assert saved["source_postings"] == [
+        {
+            "id": "jooble:sample",
+            "source": "jooble",
+            "title": "Data Analyst",
+            "company": "Acme",
+            "location": "Bangalore",
+            "description": "SQL and Python; accidental token [REDACTED]",
+        }
+    ]
+    assert saved["fetch_pages"][0]["posting_ids"] == ["jooble:sample"]
+    assert "internal_note" not in str(saved)
+    assert key not in str(saved)
+
+
 def test_per_run_live_call_cap_is_enforced_per_source(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

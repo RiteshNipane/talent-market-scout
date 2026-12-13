@@ -34,6 +34,14 @@ def _known_secrets(credentials: dict | None = None) -> list[str]:
     return sorted(secrets | encoded, key=len, reverse=True)
 
 
+def redact_secrets(value: object, credentials: dict | None = None) -> str:
+    """Redact credential strings while preserving ordinary job text for dedupe audits."""
+    text = str(value or "")
+    for secret in _known_secrets(credentials):
+        text = text.replace(secret, "[REDACTED]")
+    return text
+
+
 def scrub(value: object, credentials: dict | None = None, *, max_len: int = 200) -> str:
     """Remove configured secrets and URLs before text enters logs or terminal output."""
     text = str(value or "")

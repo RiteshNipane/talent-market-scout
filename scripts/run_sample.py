@@ -14,6 +14,7 @@ from talent_scout.graph import build_graph
 from talent_scout.tools.diagnostics import (
     format_attempt_table,
     format_run_log,
+    redact_secrets,
     sanitize_fetch_log,
     scrub,
 )
@@ -41,6 +42,8 @@ def validate_sample(case: str, result: dict, *, credentials: dict | None = None)
         reasons.append(f"Run recorded errors: {cleaned}")
     if not (result.get("market_stats") or {}).get("analysed"):
         reasons.append("Sample incomplete: 0 postings were analysed.")
+    if not result.get("postings"):
+        reasons.append("Sample is missing saved source postings for an independent audit.")
     if case.startswith("ambiguous") and not result.get("qa_pairs"):
         reasons.append("Ambiguous example did not exercise clarification.")
     if pages and any(p.get("source") != "jooble" for p in pages):
@@ -102,6 +105,31 @@ def export_sample(
 
     (target / "fetch_log.json").unlink(missing_ok=True)
     save_run(target, result, usage)
+    brief_path = target / "brief.json"
+    brief = json.loads(brief_path.read_text(encoding="utf8"))
+    brief["source_postings"] = [
+        {
+            "id": row["id"],
+            "source": row.get("source", ""),
+            "title": redact_secrets(row.get("title"), credentials),
+            "company": redact_secrets(row.get("company"), credentials),
+            "location": redact_secrets(row.get("location"), credentials),
+            # Dedupe compares this same 160-character prefix; keep enough for a replay.
+            "description": redact_secrets(row.get("description", "")[:160], credentials),
+        }
+        for row in result["postings"]
+    ]
+    brief["fetch_pages"] = [
+        {
+            "source": page.get("source", ""),
+            "title": redact_secrets(page.get("title"), credentials),
+            "page": page.get("page"),
+            "raw": page.get("raw", 0),
+            "posting_ids": list(page.get("posting_ids", [])),
+        }
+        for page in result.get("fetch_log", [])
+    ]
+    brief_path.write_text(json.dumps(brief, indent=2, ensure_ascii=False), encoding="utf8")
     if result.get("qa_pairs"):
         (target / "questions_and_answers.md").write_text(
             "# Clarification\n\n"
