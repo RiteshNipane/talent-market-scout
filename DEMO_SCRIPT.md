@@ -1,13 +1,13 @@
-# Interview walkthrough · 2 minutes 45 seconds
+# Live walkthrough · 2 minutes 45 seconds
 
-| Time | Show | Say or do |
+| Time | Show or do | Talk track |
 |---|---|---|
-| 0:00–0:20 | README graph | Start at intake and point to the two conditional decisions. Show where a thin search can loop twice. |
-| 0:20–0:40 | talent_scout/state.py | Trace a posting through the ID reducer. Show why parallel batch results append and why scalar fields replace. |
-| 0:40–1:00 | nodes/clarify.py and cli.py | Show interrupt, the thread ID, and Command(resume=...). The node replays from its first line, so the answer is appended after the pause returns. |
-| 1:00–1:20 | graph.py and tools/search.py | Show bind_tools on each provider in llm.py and ToolNode in graph.py. The model selects a page. Counts return in content and posting records travel in the artifact. Adzuna is the only wired source in this checkout. |
-| 1:20–1:40 | nodes/analyze_batch.py and stats/ | Follow one named batch through extraction and fan-in. Pick a skill and trace its distinct posting IDs; trace a salary from listed bounds through annualization and filtering. |
-| 1:40–2:25 | CLI | Run `python -m talent_scout --offline "Data Analyst, Bangalore"` to rehearse the cache-backed flow without live services. Open the JSON evidence ledger. Live Jooble samples are pending because the adapter is not present. |
-| 2:25–2:45 | Run notes | Report the actual denominator and pay disclosure. Explain why snippets miss skills and why the outlook measures employer demand. In a live run, show the recorded failure and why a salary band can be absent. |
+| 0:00–0:20 | Open `docs/graph.mmd` and point at the generated README diagram. | “Intake and plan review lead to a bounded fetch loop, then parallel analysis and deterministic aggregation. Thin results can widen twice.” |
+| 0:20–0:40 | Open `talent_scout/state.py` and `talent_scout/schemas.py`. | “The typed state carries the parsed request, plan, postings, fetch log and named analysis batches. Posting IDs are the join key across pages and workers.” |
+| 0:40–1:00 | Show the `interrupt()` in `nodes/clarify.py` and the resume call in the CLI. | “When intake is ambiguous, the graph pauses before search. Resume with the same thread ID and `Command(resume=answers)`. The interrupted node starts from its top again, so side effects follow the pause.” |
+| 1:00–1:20 | Show `llm.py`, `graph.py` and `tools/search.py`. | “Each model binds the same `search_jobs` tool before fallback. The model receives a small count summary; the full posting rows travel in the tool artifact, keeping descriptions out of the conversation history.” |
+| 1:20–1:45 | Open `nodes/analyze_batch.py`, `nodes/aggregate.py` and `validation.py`. | “The LLM extracts title relevance, skills and salary hints. Python owns the numbers: it deduplicates IDs, annualizes listed pay, calculates shares and validates the narrative against measured facts. Invalid numeric prose falls back to computed wording.” |
+| 1:45–2:15 | Run `python -m talent_scout "Data analyst in Bangalore, India"` when the local keys and quota are ready; otherwise open the archived Bangalore sample and its `run_log.md`. | “India routes to Jooble, then Adzuna on failure or empty results. This archived live sample used five Jooble pages—one for each title variant—with no cache hits. The per-run source guard is ten attempts, including retries.” |
+| 2:15–2:45 | Show the report's pay/skills evidence IDs and run `python -m scripts.trace_numbers samples/clear_data-analyst-bangalore/brief.json`. | “Two of 61 relevant Bangalore ads disclosed pay, so the annual band is a two-observation estimate. The independent trace prints the IDs and recomputes it. One observed failure was NVIDIA returning HTTP 400 on structured calls; the rejected field was not captured, so NVIDIA is opt-in.” |
 
-Before the interview, run the exact request only after its source and provider checks are ready, note the cache expiry and inspect one posting behind each insight. Use `python -m pytest -s tests/test_analysis.py -k malformed_writer` to demonstrate the controlled output failure offline.
+**Before the demo:** set `GEMINI_API_KEY` and `JOOBLE_INDIA_API_KEY` in the local `.env`, check current quotas, and avoid rerunning the sample exporter unless you intend to spend five live job-search calls. If a provider or source is unavailable, show its sanitized run log and clearly identify the report as archived or incomplete. Never show `.env` or raw credential values.

@@ -1,21 +1,28 @@
-# Talent Market Scout
+# Talent Market Scout: design and evaluation
 
-A hiring manager can use job advertisements to see which employers are recruiting, what skills appear in descriptions and how often employers disclose pay. The unit of observation here is one relevant advertisement. The data cannot establish candidate availability or the total number of vacancies.
+## Architecture
 
-### Architecture
+Typed LangGraph state carries a hiring request, search plan, postings, fetch log and report. Intake and planning use structured model output. The fetch agent selects planned titles and pages through one `search_jobs` tool. It returns a compact summary to the model and keeps full posting rows in the tool artifact. Deduplication feeds named batches to parallel extractors. Python rejoins by posting ID and calculates counts, listed-pay bands, skill shares, recency and confidence. Sample JSON preserves minimal source postings, page IDs and a relevant-posting ledger for independent checks.
 
-A typed LangGraph state carries the hiring request, search scope, postings, audit trail and report. Structured model calls translate the request into a search plan and extract skills and pay hints from snippets. Each provider binds its own search tool before fallback. The successful provider and model are recorded for each node. The tool-using model selects a title and page. The tool returns counts and example titles in the conversation and keeps full records in an artifact. This allows a second tool call to use the previous result without repeating every description in the prompt.
+The current source scope is India: matching cache first, then Jooble, with Adzuna fallback. Clarification and plan review pause before search and resume on the same thread ID.
 
-Python merges IDs, filters near duplicates and computes each statistic. A conditional edge widens a thin search at most twice. Parallel workers receive batches of 40 records and the reducer appends their results. Aggregation re-joins by posting ID, so completion order cannot change the selection. The report includes a ledger so a reviewer can reproduce a pay band or skill share.
+## Human review
 
-### Human review
+Intake pauses when the role or location needs clarification. The user can also edit the plan before fetching. The CLI and Streamlit UI resume the same thread. After resume, an interrupted node starts from its first line; side effects therefore belong after the interrupt. The ambiguous India example resolves to AI/ML engineer in Mumbai.
 
-If intake lacks a useful title or location, the graph checkpoints the request and presents up to three questions. The client resumes with the same thread ID. An interrupted node runs again from the top, so it appends answers only after the interrupt returns. A vague reply or two completed rounds ends clarification with an assumption. The UI also pauses before the first search so the hiring manager can edit its scope.
+## Observed failures and limits
 
-### Failures observed in offline runs
+The provider smoke run returned HTTP 400 (`OpenAIInvalidRequestError`) from NVIDIA on structured calls. Its captured output did not identify the rejected field. NVIDIA is excluded from the default Gemini-then-Groq chain and can be retested with `SCOUT_ENABLE_NVIDIA=1`.
 
-A simulated 429 exhausted the HTTP attempts. The graph recorded the error and produced a brief with no salary band. A writer supplied an incorrect count twice. The field-level numeric check rejected both drafts and the report used computed wording. A graph seeded with more than 500 title matches analysed only 500. These observations come from controlled runs. The proportion of predicted salaries, snippet coverage and effect of geographic widening still need measurement on the live examples.
+The Bangalore sample used five live Jooble page requests, one per planned title. It returned 150 fetched rows, 103 unique IDs and 61 relevant analyzed postings. The Mumbai AI/ML sample returned 150 fetched rows, 123 unique IDs and 44 relevant postings. These funnels show title and relevance filtering, not measured precision; no independent relevance labels exist. The Texas sample was never completed as a live report and is outside the current India-only scope. Each archived sample has only two disclosed salaries, so its pay band is based on two observations.
 
-### Next evaluation
+## Next evaluation
 
-Inspect the Bangalore and Texas evidence IDs against the fetched records. Hand-label a small set of titles and skills, compare model extractions with those labels and review pay exclusions independently. Measure how many new relevant records each widening contributes. A production service would also need durable checkpoints and quota enforcement across hosts.
+Hand-check the IDs printed by `scripts/trace_numbers.py`, then label random postings for relevance, skills and pay units. Measure new relevant IDs from each widening. A hosted service also needs durable graph checkpoints, shared quota enforcement and fresh source-coverage checks.
+
+## Claims to verify before presenting
+
+- Check that source posting IDs support the displayed salaries and skill counts; recomputation does not verify the source's truth.
+- Confirm the Jooble portal's current quota and India-key status before another live run.
+- Treat the provider order and NVIDIA 400 as observations, not future guarantees.
+- State each archived sample's date and two-posting pay denominator when quoting market figures.
