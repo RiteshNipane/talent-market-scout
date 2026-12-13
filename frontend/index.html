@@ -180,6 +180,8 @@
             if (saved.ok) renderState(await saved.json());
             else sessionStorage.removeItem("scout_thread_id");
           }
+        } else if (response.status === 503) {
+          $("access-error").textContent = "Hosted access is not configured yet.";
         } else {
           $("access-error").textContent = "Access denied. Check the project password.";
         }

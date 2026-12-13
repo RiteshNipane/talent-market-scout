@@ -24,6 +24,15 @@ def test_auth_check_requires_the_configured_password(monkeypatch) -> None:
     assert response.json() == {"authenticated": True}
 
 
+def test_auth_check_reports_unconfigured_hosted_password(monkeypatch) -> None:
+    monkeypatch.delenv("SCOUT_UI_PASSWORD", raising=False)
+
+    response = client().get("/api/auth/check", auth=("scout", "unused"))
+
+    assert response.status_code == 503
+    assert response.json() == {"detail": "Hosted access password is not configured."}
+
+
 def test_start_requires_authentication_before_building_graph(monkeypatch) -> None:
     monkeypatch.setenv("SCOUT_UI_PASSWORD", "safe-test-password")
 
