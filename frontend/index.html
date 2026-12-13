@@ -72,6 +72,7 @@
       function renderState(state) {
         threadId = state.thread_id;
         sessionStorage.setItem("scout_thread_id", threadId);
+        $("progress").className = "";
         $("pause").replaceChildren();
         $("report").textContent = "";
         if (state.status === "paused") renderPause(state.pause);
@@ -116,7 +117,16 @@
         panel.prepend(title);
         panel.append(submit);
         $("pause").append(panel);
+        $("progress").className = "";
         $("progress").textContent = pause.kind === "plan" ? "Review before fetching starts." : "Answer to continue.";
+      }
+
+      function readableError(error) {
+        const message = String(error?.message || "");
+        if (/network|fetch failed|load failed/i.test(message)) {
+          return "Connection interrupted. Refresh to restore the run's saved state.";
+        }
+        return message || "The request could not be completed.";
       }
 
       async function consume(response) {
@@ -127,32 +137,42 @@
         const reader = response.body.getReader();
         const decoder = new TextDecoder();
         let buffer = "";
-        while (true) {
-          const { value, done } = await reader.read();
-          buffer += decoder.decode(value || new Uint8Array(), { stream: !done });
-          let boundary;
-          while ((boundary = buffer.indexOf("\n\n")) >= 0) {
-            const block = buffer.slice(0, boundary);
-            buffer = buffer.slice(boundary + 2);
-            const line = block.split("\n").find((item) => item.startsWith("data: "));
-            if (!line) continue;
-            const payload = JSON.parse(line.slice(6));
-            const name = block.split("\n").find((item) => item.startsWith("event: "))?.slice(7);
-            if (name === "run") {
-              threadId = payload.thread_id;
-              sessionStorage.setItem("scout_thread_id", threadId);
+        let receivedState = false;
+        try {
+          while (true) {
+            const { value, done } = await reader.read();
+            buffer += decoder.decode(value || new Uint8Array(), { stream: !done });
+            let boundary;
+            while ((boundary = buffer.indexOf("\n\n")) >= 0) {
+              const block = buffer.slice(0, boundary);
+              buffer = buffer.slice(boundary + 2);
+              const line = block.split("\n").find((item) => item.startsWith("data: "));
+              if (!line) continue;
+              const payload = JSON.parse(line.slice(6));
+              const name = block.split("\n").find((item) => item.startsWith("event: "))?.slice(7);
+              if (name === "run") {
+                threadId = payload.thread_id;
+                sessionStorage.setItem("scout_thread_id", threadId);
+              }
+              if (name === "step") $("progress").textContent = payload.label;
+              if (name === "state") {
+                renderState(payload);
+                receivedState = true;
+              }
+              if (name === "error") throw new Error(payload.message);
             }
-            if (name === "step") $("progress").textContent = payload.label;
-            if (name === "state") renderState(payload);
-            if (name === "error") throw new Error(payload.message);
+            if (done) break;
           }
-          if (done) break;
+        } catch (error) {
+          if (receivedState && error instanceof TypeError) return;
+          throw new Error(readableError(error));
         }
       }
 
       async function resume(payload) {
         const buttons = $("pause").querySelectorAll("button");
         buttons.forEach((button) => { button.disabled = true; });
+        $("progress").className = "";
         $("progress").textContent = "Continuing the market analysis...";
         try {
           const response = await fetch(`/api/runs/${encodeURIComponent(threadId)}/resume`, {
@@ -161,7 +181,7 @@
           });
           await consume(response);
         } catch (error) {
-          $("progress").textContent = error.message;
+          $("progress").textContent = readableError(error);
           $("progress").className = "error";
           buttons.forEach((button) => { button.disabled = false; });
         }
@@ -196,6 +216,8 @@
         }
         $("start").disabled = true;
         $("progress").className = "";
+        $("pause").replaceChildren();
+        $("report").textContent = "";
         $("progress").textContent = "Starting the search...";
         try {
           const response = await fetch("/api/runs", {
@@ -204,7 +226,7 @@
           });
           await consume(response);
         } catch (error) {
-          $("progress").textContent = error.message;
+          $("progress").textContent = readableError(error);
           $("progress").className = "error";
         } finally {
           $("start").disabled = false;
