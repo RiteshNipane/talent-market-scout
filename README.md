@@ -18,13 +18,13 @@ On Linux or macOS use `.venv/bin/python` and `cp`. Offline mode uses a scripted 
 
 With the original market caches present, run `python -m talent_scout --offline "Data Analyst, Bangalore"`. For `--offline "Engineer, Texas"`, answer the two prompts with **software engineer** and **Austin**. The replay selects the corresponding Adzuna page and reports the actual IDs, cache hits and local quota. Setting `OFFLINE=1` also enables replay for the CLI and UI. Offline skills use literal mentions from a small vocabulary and support rehearsing the graph.
 
-For live evaluation, an eligible operator configures their own provider credentials and Adzuna evaluation keys locally. Gemini API access requires age 18 or above. The offline CLI needs no account. [Gemini terms](https://ai.google.dev/gemini-api/terms)
+For live evaluation, configure model and job source credentials locally. Gemini API access requires age 18 or above. The offline CLI needs no account. [Gemini terms](https://ai.google.dev/gemini-api/terms)
 
 With the virtual environment active, the live entry point is `python -m talent_scout "Data Analyst, Bangalore"`. Reports are written to `runs/<thread_id>/`. The JSON export includes the per-posting evidence ledger and token usage. Markdown presents the hiring brief. The fetch log records queries and page outcomes.
 
 ## Job sources
 
-Adzuna is the only wired source in this checkout. `JOBS_SOURCE=auto` currently selects Adzuna, and the Jooble adapter has not been added; choosing `JOBS_SOURCE=jooble` returns an unavailable-source error. Jooble is intended to become the primary source, with Adzuna as a secondary source. Until a sanitized live response has been verified and the adapter implemented, Jooble-backed samples are unavailable. Coverage depends on the country of a Jooble API key. See the [Jooble REST API documentation](https://help.jooble.org/en/support/solutions/articles/60001448238-rest-api-documentation).
+The intake model reads the market from the initial request and passes its two-letter country code into the search plan. With `JOBS_SOURCE=auto`, India (`in`) uses the `JOOBLE_INDIA_API_KEY` endpoint, and the US (`us`) uses `JOOBLE_API_KEY`; the adapter uses Jooble first and falls back to Adzuna when Jooble is missing, unavailable or returns no jobs. Other countries use Adzuna directly. Set `JOBS_SOURCE=adzuna` to force Adzuna. Setting `JOBS_SOURCE=jooble` prefers Jooble for India and the US and still uses Adzuna outside those markets. Provider caches are separate, so existing Adzuna cached searches remain available. `OFFLINE=1` or `--offline` uses matching cached pages and local fixtures only. See the [Jooble REST API documentation](https://help.jooble.org/en/support/solutions/articles/60001448238-rest-api-documentation).
 
 ## Graph
 
@@ -102,7 +102,7 @@ The outlook is a deterministic demand-side proxy. “Hard to fill” is suggeste
 - Descriptions are source snippets, so skills and seniority can be missed.
 - Many postings omit pay; salary bands use only comparable, explicitly listed salaries.
 - The outlook is a demand-side proxy with no candidate supply or time-to-hire data.
-- Source coverage is market-specific. This checkout currently wires Adzuna only; Jooble is not yet implemented or available for live sample runs.
+- Source coverage is market-specific. Jooble is configured for India and the US; Adzuna supplies other countries and acts as a fallback.
 - Static FX assumptions can become stale and are shown in the run notes.
 - Title similarity and fuzzy repost deduplication are heuristics; similar but distinct vacancies may be merged.
 
@@ -115,7 +115,8 @@ For each configured provider, set a model ID per node in `.env`. The environment
 |---|---|
 | `GEMINI_API_KEY`, optional `GROQ_API_KEY` / `NVIDIA_API_KEY` | Credentials for configured providers. Each run records the serving provider and model per node. |
 | `<PROVIDER>_<NODE>_MODEL` | Use the FAST tier for INTAKE, PLAN_SEARCH, FETCH_AGENT and ANALYZE_BATCH. WRITE_BRIEF selects STRONG. Change one entry to switch one node. |
-| `JOBS_SOURCE` | `auto` currently selects Adzuna and reads a matching cache before searching. `adzuna` selects it explicitly. `jooble` is not available in this checkout. |
+| `JOBS_SOURCE` | `auto` uses Jooble for India and the US, with Adzuna fallback; other markets use Adzuna. `adzuna` forces Adzuna. `jooble` prefers Jooble for supported markets. |
+| `JOOBLE_INDIA_API_KEY`, `JOOBLE_API_KEY` | Country-scoped Jooble credentials for India and the US. Keep each key in `.env`; the request URL contains the key and is never written to the audit log. |
 | `OFFLINE` | Set to `1` to use local evidence, including expired matching cache pages. Live mode uses a 12-hour freshness limit. |
 | `ADZUNA_APP_ID`, `ADZUNA_APP_KEY`, `ADZUNA_CALL_LIMIT` | The shared SQLite counter limits attempts to five per rolling minute and at most 25 in total, including retries. Calls made elsewhere count separately on the provider dashboard. |
 | `FX_<FROM>_<TO>` | Optional static multiplier for an explicitly requested currency. Missing rates keep the native currency and add a run note. |
@@ -133,7 +134,7 @@ The example Groq models are GPT OSS 20B and 120B. NVIDIA's examples are Nemotron
 | `make check` or `python scripts/check_secrets.py` | Check the Git index and tracked and non-ignored working files for configured job and model provider credentials. |
 | `make setup`, `make test`, `make run REQUEST="Data analyst, Bangalore"` | Editable install, offline pytest suite, live CLI. |
 | `python -m streamlit run app/streamlit_app.py` | Streamed node progress, clarification and plan approval. |
-| `make samples` | Currently blocked because this checkout has no Jooble adapter. The sample exporter requires verified live Jooble evidence. |
+| `make samples` | Export the two live Jooble-backed examples after configuring the model and country-specific Jooble keys. |
 | `python -m scripts.smoke_test_models` | Separate per-provider checks for typed intake, tool use and five posting extractions. Missing providers are labelled SKIP. |
 | `python -m scripts.compare_extraction --provider gemini --role "Data analyst"` | FAST vs STRONG on up to 50 identical cached postings, paired skill differences, token totals, syntax error rate and schema failures. Requires eligible live access. |
 | `python -m ruff check .` and `python -m black --check .` | Lint and formatting checks. |
@@ -142,7 +143,7 @@ See [the design write-up](WRITEUP.md) and [the interview demo](DEMO_SCRIPT.md).
 
 ## Verification record
 
-On this Windows workspace with Python 3.12.10, the offline suite passed 76 tests, Ruff passed, Black passed for all changed Python files, the secret scan passed, and the graph export completed. GNU Make was unavailable in this session, so its `check` and `graph` recipes were run directly with the project interpreter. No live model or jobs API calls were made; Jooble samples remain blocked until its source adapter is added and verified.
+On this Windows workspace with Python 3.12.10, the offline suite passed 98 tests, Ruff passed, Black passed for each changed Python file, and the secret scan passed. The tests use mocked HTTP responses; no live model or jobs API calls were made.
 
 ## Assessment evidence
 
