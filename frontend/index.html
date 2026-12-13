@@ -16,8 +16,10 @@
       }
       * { box-sizing: border-box; }
       body { margin: 0; }
-      main { width: min(880px, calc(100% - 36px)); margin: 0 auto; padding: 30px 0 64px; }
-      .topbar { display: flex; justify-content: space-between; align-items: center; margin-bottom: 72px; }
+      main { width: min(1240px, calc(100% - 48px)); margin: 0 auto; padding: 30px 0 64px; }
+      .topbar { display: flex; justify-content: space-between; align-items: center; margin-bottom: 54px; }
+      .app-layout { display: grid; grid-template-columns: minmax(300px, 360px) minmax(0, 1fr); align-items: start; gap: clamp(30px, 5vw, 64px); }
+      .left-rail, .content-column { min-width: 0; }
       .brand { display: flex; align-items: center; gap: 11px; color: inherit; text-decoration: none; }
       .brand-name { display: grid; line-height: 1.2; }
       .brand-name strong { font-size: .96rem; letter-spacing: -.02em; }
@@ -32,11 +34,11 @@
       @keyframes signal { to { opacity: .35; transform: scale(.65); } }
       .workspace-tag { display: inline-flex; align-items: center; gap: 8px; color: #65726c; font-size: .76rem; }
       .workspace-tag::before { width: 7px; height: 7px; border-radius: 50%; background: #6a9f88; content: ""; }
-      .hero { max-width: 680px; margin: 0 0 36px; }
+      .hero { max-width: 760px; margin: 0 0 32px; }
       .eyebrow { margin: 0 0 12px; }
       h1, h2, p { margin-top: 0; }
-      h1 { margin-bottom: 12px; font-size: clamp(2.1rem, 5vw, 3.15rem); line-height: 1.08; letter-spacing: -.055em; }
-      .hero-copy { max-width: 620px; margin-bottom: 0; color: #61716a; font-size: 1.03rem; }
+      h1 { margin-bottom: 16px; font-size: clamp(2.3rem, 4.4vw, 3.65rem); line-height: 1.04; letter-spacing: -.06em; }
+      .hero-copy { max-width: 640px; margin-bottom: 0; color: #61716a; font-size: 1rem; }
       .panel, .pause-card, .report-panel { border: 1px solid #e1e8e3; border-radius: 16px; background: #fff; }
       .panel { padding: clamp(22px, 4vw, 34px); }
       .panel-heading { display: flex; justify-content: space-between; align-items: start; gap: 16px; margin-bottom: 25px; }
@@ -74,15 +76,37 @@
       .plan-grid .form-field { margin-bottom: 16px; }
       .report-panel { margin-top: 18px; }
       .report-panel .panel-heading { margin-bottom: 15px; }
-      #report { margin: 0; color: #34433c; white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; }
-      #access { max-width: 480px; }
+      .report-content { color: #34433c; font-size: .92rem; }
+      .report-content h2, .report-content h3, .report-content h4 { color: #1d3029; line-height: 1.3; letter-spacing: -.025em; }
+      .report-content h2 { margin: 25px 0 10px; font-size: 1.08rem; }
+      .report-content h3 { margin: 18px 0 8px; font-size: .98rem; }
+      .report-content h4 { margin: 16px 0 7px; font-size: .92rem; }
+      .report-content p { margin: 0 0 13px; }
+      .report-content ul, .report-content ol { margin: 0 0 16px; padding-left: 22px; }
+      .report-content li { margin: 4px 0; }
+      .report-content strong { color: #20372e; }
+      .report-content a { color: #1d715d; }
+      .report-content code { border-radius: 4px; padding: 1px 4px; background: #f2f5f3; font-size: .88em; }
+      .table-scroll { max-width: 100%; margin: 12px 0 20px; overflow-x: auto; border: 1px solid #e3eae5; border-radius: 10px; }
+      .table-scroll:focus-visible { outline: 3px solid #478e76; outline-offset: 2px; }
+      .report-table { width: 100%; border-collapse: collapse; font-size: .82rem; line-height: 1.45; }
+      .report-table th, .report-table td { min-width: 85px; padding: 10px 12px; border-bottom: 1px solid #e8ede9; text-align: left; vertical-align: top; overflow-wrap: anywhere; }
+      .report-table th { background: #f5f8f6; color: #40534a; font-size: .76rem; font-weight: 700; }
+      .report-table tr:last-child td { border-bottom: 0; }
+      .report-table td:first-child { min-width: 160px; }
+      #access { width: 100%; }
       #access .panel-heading { margin-bottom: 20px; }
       #access button { margin-top: 14px; }
       #access-error { min-height: 1.4em; margin: 10px 0 0; font-size: .84rem; }
       [hidden] { display: none !important; }
+      @media (max-width: 860px) {
+        .app-layout { grid-template-columns: minmax(245px, 320px) minmax(0, 1fr); gap: 24px; }
+        main { width: min(100% - 36px, 1240px); }
+      }
       @media (max-width: 560px) {
         main { width: min(100% - 28px, 880px); padding-top: 20px; }
-        .topbar { margin-bottom: 48px; }
+        .topbar { margin-bottom: 36px; }
+        .app-layout { grid-template-columns: 1fr; gap: 38px; }
         .workspace-tag { font-size: 0; }
         .workspace-tag::before { width: 8px; height: 8px; }
         .plan-grid { grid-template-columns: 1fr; }
@@ -110,45 +134,51 @@
         </a>
         <span class="workspace-tag">Private workspace</span>
       </header>
-      <section class="hero">
-        <p class="eyebrow">RESEARCH WORKSPACE</p>
-        <h1>Build your hiring brief<br />with market evidence.</h1>
-        <p class="hero-copy">Start with a role and location. The scout clarifies anything ambiguous, then waits for your approval before searching.</p>
-      </section>
-      <section id="access" class="panel">
-        <div class="panel-heading">
-          <div><p class="eyebrow">PRIVATE WORKSPACE</p><h2>Enter your password</h2></div>
-        </div>
-        <label for="password">Project password</label>
-        <input id="password" type="password" autocomplete="current-password" />
-        <button id="unlock">Continue</button>
-        <p id="access-error" class="error" aria-live="polite"></p>
-      </section>
-      <section id="workspace" class="panel" hidden>
-        <div class="panel-heading">
-          <div><p class="eyebrow">NEW SEARCH</p><h2>Describe the role</h2></div>
-          <span class="step-tag">01 / 03</span>
-        </div>
-        <label for="request">Hiring request or job description</label>
-        <p id="request-help" class="field-help">Enter a role and location, or add a PDF. Extracted text appears here for review before the search starts.</p>
-        <textarea id="request" maxlength="20000" aria-describedby="request-help" placeholder="Data analyst in Mumbai, India"></textarea>
-        <div class="upload-row">
-          <div><label for="jd-pdf">Job description PDF (4 MB max)</label><input id="jd-pdf" type="file" accept="application/pdf,.pdf" /></div>
-          <button id="extract-pdf" class="secondary-action" type="button">Extract PDF text</button>
-        </div>
-        <p id="pdf-status" role="status" aria-live="polite"></p>
-        <div class="action-row">
-          <button id="start">Build search plan</button>
-          <div id="status" role="status" aria-live="polite">
-            <span class="status-indicator" aria-hidden="true"></span><p id="progress"></p>
-          </div>
-        </div>
-        <div id="pause"></div>
-        <section id="report-panel" class="report-panel" hidden>
-          <div class="panel-heading"><div><p class="eyebrow">RESULTS</p><h2>Hiring brief</h2></div><span class="step-tag">03 / 03</span></div>
-          <pre id="report"></pre>
+      <div class="app-layout">
+        <aside class="left-rail">
+          <section id="access" class="panel">
+            <div class="panel-heading">
+              <div><p class="eyebrow">PRIVATE WORKSPACE</p><h2>Enter your password</h2></div>
+            </div>
+            <label for="password">Project password</label>
+            <input id="password" type="password" autocomplete="current-password" />
+            <button id="unlock">Continue</button>
+            <p id="access-error" class="error" aria-live="polite"></p>
+          </section>
+          <section id="workspace" class="panel" hidden>
+            <div class="panel-heading">
+              <div><p class="eyebrow">NEW SEARCH</p><h2>Describe the role</h2></div>
+              <span class="step-tag">01 / 03</span>
+            </div>
+            <label for="request">Hiring request or job description</label>
+            <p id="request-help" class="field-help">Enter a role and location, or add a PDF. Extracted text appears here for review before the search starts.</p>
+            <textarea id="request" maxlength="20000" aria-describedby="request-help" placeholder="Data analyst in Mumbai, India"></textarea>
+            <div class="upload-row">
+              <div><label for="jd-pdf">Job description PDF (4 MB max)</label><input id="jd-pdf" type="file" accept="application/pdf,.pdf" /></div>
+              <button id="extract-pdf" class="secondary-action" type="button">Extract PDF text</button>
+            </div>
+            <p id="pdf-status" role="status" aria-live="polite"></p>
+            <div class="action-row">
+              <button id="start">Build search plan</button>
+              <div id="status" role="status" aria-live="polite">
+                <span class="status-indicator" aria-hidden="true"></span><p id="progress"></p>
+              </div>
+            </div>
+          </section>
+        </aside>
+        <section class="content-column">
+          <section class="hero">
+            <p class="eyebrow">RESEARCH WORKSPACE</p>
+            <h1>Build your hiring brief<br />with market evidence.</h1>
+            <p class="hero-copy">Start with a role and location. The scout clarifies anything ambiguous, then waits for your approval before searching.</p>
+          </section>
+          <div id="pause"></div>
+          <section id="report-panel" class="report-panel" hidden>
+            <div class="panel-heading"><div><p class="eyebrow">RESULTS</p><h2>Hiring brief</h2></div><span class="step-tag">03 / 03</span></div>
+            <div id="report" class="report-content"></div>
+          </section>
         </section>
-      </section>
+      </div>
     </main>
     <script>
       let password = "";
@@ -183,6 +213,153 @@
         return input;
       }
 
+      function appendInline(parent, text) {
+        const pattern = /\*\*[^*]+\*\*|`[^`]+`|\[[^\]]+\]\(https?:\/\/[^)\s]+\)/g;
+        let offset = 0;
+        for (const match of text.matchAll(pattern)) {
+          parent.append(document.createTextNode(text.slice(offset, match.index)));
+          const token = match[0];
+          if (token.startsWith("**")) {
+            const strong = document.createElement("strong");
+            strong.textContent = token.slice(2, -2);
+            parent.append(strong);
+          } else if (token.startsWith("`")) {
+            const code = document.createElement("code");
+            code.textContent = token.slice(1, -1);
+            parent.append(code);
+          } else {
+            const link = token.match(/^\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)$/);
+            const anchor = document.createElement("a");
+            anchor.textContent = link[1];
+            anchor.href = link[2];
+            anchor.target = "_blank";
+            anchor.rel = "noopener noreferrer";
+            parent.append(anchor);
+          }
+          offset = match.index + token.length;
+        }
+        parent.append(document.createTextNode(text.slice(offset)));
+      }
+
+      function tableCells(line) {
+        const source = line.trim().replace(/^\|/, "").replace(/\|$/, "");
+        const cells = [];
+        let cell = "";
+        let escaped = false;
+        for (const character of source) {
+          if (character === "|" && !escaped) {
+            cells.push(cell.trim());
+            cell = "";
+            continue;
+          }
+          cell += character;
+          if (character === "\\") escaped = !escaped;
+          else escaped = false;
+        }
+        cells.push(cell.trim());
+        return cells.map((value) => value.replace(/\\\|/g, "|"));
+      }
+
+      function isTableDivider(line) {
+        return tableCells(line).every((cell) => /^:?-{3,}:?$/.test(cell));
+      }
+
+      function isTableStart(lines, index) {
+        return lines[index]?.includes("|") && isTableDivider(lines[index + 1] || "");
+      }
+
+      function renderTable(lines, start) {
+        const wrapper = document.createElement("div");
+        wrapper.className = "table-scroll";
+        wrapper.setAttribute("role", "region");
+        wrapper.setAttribute("aria-label", "Scrollable hiring brief table");
+        wrapper.tabIndex = 0;
+        const table = document.createElement("table");
+        table.className = "report-table";
+        const head = document.createElement("thead");
+        const headerRow = document.createElement("tr");
+        tableCells(lines[start]).forEach((value) => {
+          const cell = document.createElement("th");
+          cell.scope = "col";
+          appendInline(cell, value);
+          headerRow.append(cell);
+        });
+        head.append(headerRow);
+        table.append(head);
+        const body = document.createElement("tbody");
+        let index = start + 2;
+        while (index < lines.length && lines[index].includes("|")) {
+          const row = document.createElement("tr");
+          tableCells(lines[index]).forEach((value) => {
+            const cell = document.createElement("td");
+            appendInline(cell, value);
+            row.append(cell);
+          });
+          body.append(row);
+          index += 1;
+        }
+        table.append(body);
+        wrapper.append(table);
+        $("report").append(wrapper);
+        return index;
+      }
+
+      function isReportBlock(lines, index) {
+        const line = lines[index] || "";
+        return /^#{1,6}\s/.test(line) || /^\s*[-*]\s+/.test(line)
+          || /^\s*\d+\.\s+/.test(line) || /^\s*[-*_]{3,}\s*$/.test(line)
+          || isTableStart(lines, index);
+      }
+
+      function renderReport(markdown) {
+        const root = $("report");
+        root.replaceChildren();
+        const lines = (markdown || "").split(/\r?\n/);
+        let index = 0;
+        while (index < lines.length) {
+          const line = lines[index].trim();
+          if (!line || /^[-*_]{3,}$/.test(line)) {
+            index += 1;
+            continue;
+          }
+          if (isTableStart(lines, index)) {
+            index = renderTable(lines, index);
+            continue;
+          }
+          const heading = line.match(/^(#{1,6})\s+(.+)$/);
+          if (heading) {
+            const level = Math.min(4, heading[1].length + 1);
+            const element = document.createElement(`h${level}`);
+            appendInline(element, heading[2]);
+            root.append(element);
+            index += 1;
+            continue;
+          }
+          const listMatch = line.match(/^([-*]|\d+\.)\s+(.+)$/);
+          if (listMatch) {
+            const ordered = /^\d/.test(listMatch[1]);
+            const list = document.createElement(ordered ? "ol" : "ul");
+            while (index < lines.length && /^\s*([-*]|\d+\.)\s+/.test(lines[index])) {
+              const item = lines[index].trim().replace(/^([-*]|\d+\.)\s+/, "");
+              const entry = document.createElement("li");
+              appendInline(entry, item);
+              list.append(entry);
+              index += 1;
+            }
+            root.append(list);
+            continue;
+          }
+          const paragraph = document.createElement("p");
+          const paragraphLines = [];
+          while (index < lines.length && lines[index].trim() && !isReportBlock(lines, index)) {
+            paragraphLines.push(lines[index].trim());
+            index += 1;
+          }
+          appendInline(paragraph, paragraphLines.join(" "));
+          root.append(paragraph);
+        }
+      }
+
       function renderState(state) {
         threadId = state.thread_id;
         sessionStorage.setItem("scout_thread_id", threadId);
@@ -191,13 +368,13 @@
         setLoading(false);
         $("progress").className = "";
         $("pause").replaceChildren();
-        $("report").textContent = "";
+        $("report").replaceChildren();
         $("report-panel").hidden = true;
         if (state.status === "paused") renderPause(state.pause);
         if (state.status === "complete") {
           $("report-panel").hidden = false;
           $("progress").textContent = "Brief complete.";
-          $("report").textContent = state.brief_markdown;
+          renderReport(state.brief_markdown);
         }
         if (state.status === "running") {
           $("progress").textContent = "Run is active. Refresh again to check its latest saved state.";
