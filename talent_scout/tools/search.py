@@ -77,7 +77,7 @@ def summarize(rows: list[dict], log: dict, state: dict) -> tuple[str, dict]:
 
 
 def make_search_tool(
-    cache_dir: Path = ROOT / ".cache",
+    cache_dir: Path | None = None,
     get: Callable = httpx.get,
     sleep: Callable = time.sleep,
     credentials: dict | None = None,
@@ -90,6 +90,12 @@ def make_search_tool(
     """Inject transport and cache paths to run the real tool offline."""
     if offline is None:
         offline = offline_enabled()
+    if cache_dir is None:
+        # Vercel's deployment filesystem is read-only; /tmp is writable but instance-local.
+        default_cache = (
+            Path("/tmp/talent-market-scout-cache") if os.getenv("VERCEL") else ROOT / ".cache"
+        )
+        cache_dir = Path(os.getenv("SCOUT_CACHE_DIR", str(default_cache)))
 
     @tool(args_schema=SearchArgs, response_format="content_and_artifact")
     def search_jobs(

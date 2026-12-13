@@ -30,3 +30,6 @@ testpaths = ["tests"]
 
 [tool.setuptools.package-data]
 talent_scout = ["fixture.json"]
+
+[tool.vercel]
+entrypoint = "api.main:app"

@@ -1,0 +1,212 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#142b3b" />
+    <title>Talent Market Scout</title>
+    <style>
+      :root { color-scheme: light; font: 16px/1.5 system-ui, sans-serif; color: #162d3d; background: #f3f6f8; }
+      * { box-sizing: border-box; }
+      body { margin: 0; }
+      main { width: min(850px, calc(100% - 32px)); margin: 40px auto; }
+      header, section { background: #fff; border: 1px solid #d9e1e7; border-radius: 14px; padding: 22px; margin-bottom: 16px; }
+      h1, h2, p { margin-top: 0; }
+      h1 { margin-bottom: 4px; font-size: 1.7rem; }
+      .muted, #progress { color: #526575; }
+      label { display: block; font-weight: 650; margin: 14px 0 6px; }
+      input, textarea { width: 100%; border: 1px solid #b9c7d0; border-radius: 8px; padding: 10px 12px; font: inherit; }
+      textarea { min-height: 88px; resize: vertical; }
+      button { margin-top: 14px; border: 0; border-radius: 8px; background: #176b83; color: white; padding: 10px 15px; font: inherit; font-weight: 650; cursor: pointer; }
+      button:disabled { opacity: .6; cursor: wait; }
+      #progress { min-height: 1.5em; }
+      #report { white-space: pre-wrap; overflow-wrap: anywhere; }
+      .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 8px 16px; }
+      .error { color: #a12d2d; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <header>
+        <h1>Talent Market Scout</h1>
+        <p class="muted">Build an evidence-backed hiring brief. The scout pauses to clarify scope and approve the search plan.</p>
+      </header>
+      <section id="access">
+        <h2>Access</h2>
+        <label for="password">Project password</label>
+        <input id="password" type="password" autocomplete="current-password" />
+        <button id="unlock">Continue</button>
+        <p id="access-error" class="error" aria-live="polite"></p>
+      </section>
+      <section id="workspace" hidden>
+        <h2>New market request</h2>
+        <label for="request">Hiring role and location</label>
+        <textarea id="request" placeholder="Data analyst in Bangalore, India"></textarea>
+        <button id="start">Plan search</button>
+        <p id="progress" aria-live="polite"></p>
+        <div id="pause"></div>
+        <pre id="report"></pre>
+      </section>
+    </main>
+    <script>
+      let password = "";
+      let threadId = sessionStorage.getItem("scout_thread_id") || "";
+      const $ = (id) => document.getElementById(id);
+      const authHeaders = () => {
+        const bytes = new TextEncoder().encode(`scout:${password}`);
+        const binary = Array.from(bytes, (byte) => String.fromCharCode(byte)).join("");
+        return { Authorization: `Basic ${btoa(binary)}` };
+      };
+
+      function addField(parent, labelText, value, type = "text") {
+        const label = document.createElement("label");
+        label.textContent = labelText;
+        const input = document.createElement(type === "textarea" ? "textarea" : "input");
+        if (type !== "textarea") input.type = type;
+        input.value = value ?? "";
+        parent.append(label, input);
+        return input;
+      }
+
+      function renderState(state) {
+        threadId = state.thread_id;
+        sessionStorage.setItem("scout_thread_id", threadId);
+        $("pause").replaceChildren();
+        $("report").textContent = "";
+        if (state.status === "paused") renderPause(state.pause);
+        if (state.status === "complete") {
+          $("progress").textContent = "Brief complete.";
+          $("report").textContent = state.brief_markdown;
+        }
+        if (state.status === "running") {
+          $("progress").textContent = "Run is active. Refresh again to check its latest saved state.";
+        }
+      }
+
+      function renderPause(pause) {
+        const panel = document.createElement("div");
+        const title = document.createElement("h2");
+        const fields = [];
+        const submit = document.createElement("button");
+        if (pause.kind === "clarification") {
+          title.textContent = "Clarify the request";
+          pause.questions.forEach((question) => fields.push(addField(panel, question, "")));
+          submit.textContent = "Continue";
+          submit.onclick = () => resume({ answers: fields.map((field) => field.value) });
+        } else {
+          title.textContent = "Review the search plan";
+          const plan = pause.plan;
+          const titles = addField(panel, "Titles (one per line)", plan.title_variants.join("\n"), "textarea");
+          const where = addField(panel, "Location", plan.where);
+          const days = addField(panel, "Look back (days)", plan.max_days_old, "number");
+          const distance = addField(panel, "Radius (km)", plan.distance, "number");
+          const minimum = addField(panel, "Minimum relevant postings", plan.min_relevant, "number");
+          const target = addField(panel, "Target postings", plan.target_postings, "number");
+          submit.textContent = "Approve and search";
+          submit.onclick = () => resume({ edits: {
+            title_variants: titles.value.split("\n").map((item) => item.trim()).filter(Boolean),
+            where: where.value,
+            max_days_old: Number(days.value),
+            distance: Number(distance.value),
+            min_relevant: Number(minimum.value),
+            target_postings: Number(target.value),
+          }});
+        }
+        panel.prepend(title);
+        panel.append(submit);
+        $("pause").append(panel);
+        $("progress").textContent = pause.kind === "plan" ? "Review before fetching starts." : "Answer to continue.";
+      }
+
+      async function consume(response) {
+        if (!response.ok) {
+          const data = await response.json().catch(() => ({}));
+          throw new Error(data.detail || "The request could not be completed.");
+        }
+        const reader = response.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = "";
+        while (true) {
+          const { value, done } = await reader.read();
+          buffer += decoder.decode(value || new Uint8Array(), { stream: !done });
+          let boundary;
+          while ((boundary = buffer.indexOf("\n\n")) >= 0) {
+            const block = buffer.slice(0, boundary);
+            buffer = buffer.slice(boundary + 2);
+            const line = block.split("\n").find((item) => item.startsWith("data: "));
+            if (!line) continue;
+            const payload = JSON.parse(line.slice(6));
+            const name = block.split("\n").find((item) => item.startsWith("event: "))?.slice(7);
+            if (name === "run") {
+              threadId = payload.thread_id;
+              sessionStorage.setItem("scout_thread_id", threadId);
+            }
+            if (name === "step") $("progress").textContent = payload.label;
+            if (name === "state") renderState(payload);
+            if (name === "error") throw new Error(payload.message);
+          }
+          if (done) break;
+        }
+      }
+
+      async function resume(payload) {
+        const buttons = $("pause").querySelectorAll("button");
+        buttons.forEach((button) => { button.disabled = true; });
+        $("progress").textContent = "Continuing the market analysis...";
+        try {
+          const response = await fetch(`/api/runs/${encodeURIComponent(threadId)}/resume`, {
+            method: "POST", headers: { ...authHeaders(), "Content-Type": "application/json" },
+            body: JSON.stringify(payload),
+          });
+          await consume(response);
+        } catch (error) {
+          $("progress").textContent = error.message;
+          $("progress").className = "error";
+          buttons.forEach((button) => { button.disabled = false; });
+        }
+      }
+
+      $("unlock").onclick = async () => {
+        password = $("password").value;
+        const response = await fetch("/api/auth/check", { headers: authHeaders() });
+        if (response.ok) {
+          $("access").hidden = true;
+          $("workspace").hidden = false;
+          $("access-error").textContent = "";
+          if (threadId) {
+            const saved = await fetch(`/api/runs/${encodeURIComponent(threadId)}`, {
+              headers: authHeaders(),
+            });
+            if (saved.ok) renderState(await saved.json());
+            else sessionStorage.removeItem("scout_thread_id");
+          }
+        } else {
+          $("access-error").textContent = "Access denied. Check the project password.";
+        }
+      };
+
+      $("start").onclick = async () => {
+        const request = $("request").value.trim();
+        if (request.length < 5) {
+          $("progress").textContent = "Enter a role and location to start.";
+          return;
+        }
+        $("start").disabled = true;
+        $("progress").className = "";
+        $("progress").textContent = "Starting the search...";
+        try {
+          const response = await fetch("/api/runs", {
+            method: "POST", headers: { ...authHeaders(), "Content-Type": "application/json" },
+            body: JSON.stringify({ request }),
+          });
+          await consume(response);
+        } catch (error) {
+          $("progress").textContent = error.message;
+          $("progress").className = "error";
+        } finally {
+          $("start").disabled = false;
+        }
+      };
+    </script>
+  </body>
+</html>
