@@ -109,7 +109,7 @@ The outlook is a deterministic demand-side proxy. “Hard to fill” is suggeste
 
 ## Model configuration
 
-For each configured provider, set a model ID per node in `.env`. The environment template has examples; provider catalogues and account entitlements can change. Gemini is primary, then Groq, then NVIDIA. Only configured providers participate. NVIDIA uses its OpenAI-compatible chat completions endpoint. Each adapter binds its tools or Pydantic schema before LangChain chains the fallbacks.
+For each configured provider, set a model ID per node in `.env`. The environment template uses Gemini 3.1 Flash-Lite for fast intake, tool use and extraction, and Gemini 3.5 Flash-Lite for brief writing. Both support structured outputs; Gemini 3.1 Flash-Lite also supports function calling and is aimed at high-frequency lightweight tasks. A 503 still means the service is temporarily overloaded, so a model swap cannot guarantee availability; retries and provider fallback remain important. Provider catalogues and account entitlements can change. Gemini is primary, then Groq, then NVIDIA. Only configured providers participate. NVIDIA uses its OpenAI-compatible chat completions endpoint. Each adapter binds its tools or Pydantic schema before LangChain chains the fallbacks.
 
 | Setting | Effect |
 |---|---|
