@@ -46,18 +46,20 @@ def test_edit_plan_before_first_fetch(tmp_path: Path, monkeypatch: pytest.Monkey
 
 def test_ui_through_both_pauses(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Exercise clarification, plan review and the completed Streamlit report."""
+    monkeypatch.setenv("SCOUT_HOSTED", "0")
+    monkeypatch.setenv("SCOUT_UI_PASSWORD", "")
     for key in ["ADZUNA_APP_ID", "ADZUNA_APP_KEY", "GEMINI_API_KEY"]:
         monkeypatch.setenv(key, "offline")
     graph = build_graph(model=FixtureModel(), search=fixture_tool(tmp_path))
-    monkeypatch.setattr("talent_scout.graph.build_graph", lambda: graph)
+    monkeypatch.setattr("talent_scout.graph.build_graph", lambda **_: graph)
     path = Path(__file__).parents[1] / "app/streamlit_app.py"
     app = AppTest.from_file(str(path), default_timeout=15).run()
     app.text_area[0].set_value("engineer in Bangalore")
-    app.button[-1].click().run()
+    next(button for button in app.button if button.label == "Plan search").click().run()
     app.text_input[0].set_value("Data Analyst")
-    app.button[-1].click().run()
+    next(button for button in app.button if button.label == "Continue").click().run()
     assert app.subheader[0].value == "Review search plan"
-    app.button[-1].click().run()
+    next(button for button in app.button if button.label == "Approve and search").click().run()
     assert not app.exception
     assert any("Hiring outlook" in block.value for block in app.markdown)
 

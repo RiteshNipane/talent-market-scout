@@ -15,6 +15,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from talent_scout.graph import build_graph
 from talent_scout.schemas import SearchPlan
 from talent_scout.config import ROOT, CONCURRENCY, missing_keys
+from talent_scout.preferences import (
+    apply_currency_preference,
+    get_preference_store,
+    preferred_currency,
+)
 
 
 def advance(command: Command | dict) -> None:
@@ -57,6 +62,21 @@ def main() -> None:
     st.title("Talent Market Scout")
     if not authorized():
         return
+    user_id = os.getenv("SCOUT_USER_ID", "web")
+    try:
+        store = get_preference_store()
+    except RuntimeError as exc:
+        st.error(str(exc))
+        return
+    with st.sidebar:
+        st.subheader("Long-term preference")
+        currencies = ["INR", "USD", "GBP", "EUR"]
+        saved = preferred_currency(store, user_id)
+        default_index = currencies.index(saved) if saved in currencies else 0
+        currency = st.selectbox("Report currency", currencies, index=default_index)
+        if st.button("Save preference"):
+            apply_currency_preference(store, user_id, currency)
+            st.success("Currency preference saved for future runs.")
     if st.button("New request"):
         for key in ("graph", "config", "usage"):
             st.session_state.pop(key, None)
@@ -70,14 +90,21 @@ def main() -> None:
             if missing:
                 st.error("Configure these settings in .env: " + ", ".join(missing))
                 return
-            st.session_state.graph = build_graph()
+            apply_currency_preference(store, user_id, currency)
+            st.session_state.graph = build_graph(store=store)
             st.session_state.config = {
                 "configurable": {"thread_id": uuid4().hex},
                 "max_concurrency": CONCURRENCY,
                 "recursion_limit": 150,
             }
             st.session_state.usage = []
-            advance({"raw_request": request, "require_plan_approval": True})
+            advance(
+                {
+                    "raw_request": request,
+                    "require_plan_approval": True,
+                    "user_id": user_id,
+                }
+            )
         return
     snapshot = st.session_state.graph.get_state(st.session_state.config)
     if snapshot.interrupts:

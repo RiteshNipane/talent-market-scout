@@ -1,5 +1,4 @@
-.env
-.env.*
+.env*
 !.env.example
 .venv/
 venv/
@@ -15,3 +14,4 @@ runs/
 *.egg-info/
 build/
 dist/
+.vercel

@@ -3,6 +3,8 @@ import re
 from ..config import COUNTRY_CURRENCY, MAX_QUESTIONS
 from ..schemas import ParsedRequest
 from ..llm import structured
+from ..preferences import apply_currency_preference
+from langgraph.config import get_store
 
 GENERIC = {"engineer", "manager", "developer", "analyst", "scientist"}
 VAGUE = {"any", "idk", "whatever", "anywhere", "i don't know", "unsure", ""}
@@ -105,6 +107,10 @@ def intake(state: dict, model: Runnable) -> dict:
     if vague:
         request = ParsedRequest.model_validate(state["parsed_request"])
     correct_location_and_title(request, state)
+    # User currency should persist across new graph threads, outside the working state.
+    user_id = state.get("user_id")
+    if user_id:
+        request.currency = apply_currency_preference(get_store(), user_id, request.currency)
     prompts = questions_for(request)
     exhausted = state.get("clarification_rounds", 0) >= MAX_QUESTIONS
     if (prompts and exhausted) or vague or errors:

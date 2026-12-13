@@ -6,6 +6,7 @@ from langgraph.prebuilt import ToolNode
 from typing import Any
 from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.graph.state import CompiledStateGraph
+from langgraph.store.base import BaseStore
 from langchain_core.tools import BaseTool
 
 from .llm import get_model
@@ -24,6 +25,7 @@ from .nodes.approve import approve_plan
 from .routing import route_after_intake, route_tool_call, route_after_dedupe
 from .state import ScoutState
 from .tools.search import make_search_tool
+from .preferences import get_checkpointer, get_preference_store
 
 
 def build_graph(
@@ -32,6 +34,7 @@ def build_graph(
     *,
     model: Any = None,
     search: BaseTool | None = None,
+    store: BaseStore | None = None,
     offline: bool = False,
 ) -> CompiledStateGraph:
     """Compile a resumable graph; offline callers replace only external boundaries."""
@@ -62,7 +65,11 @@ def build_graph(
     builder.add_node("broaden_query", broaden_query)
     builder.add_node("aggregate", aggregate)
     add_edges(builder)
-    return builder.compile(checkpointer=checkpointer or MemorySaver())
+    # Preferences live in the Store, separate from per-thread graph checkpoints.
+    return builder.compile(
+        checkpointer=checkpointer or get_checkpointer() or MemorySaver(),
+        store=store if store is not None else get_preference_store(),
+    )
 
 
 def add_edges(builder: StateGraph) -> None:
