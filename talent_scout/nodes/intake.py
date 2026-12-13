@@ -57,7 +57,8 @@ def parse_scope(state: dict, model: Runnable) -> tuple[ParsedRequest, list[dict]
             model,
             ParsedRequest,
             "Extract the hiring request using the clarification history. Use an empty string for "
-            "unknown fields. Country is the Adzuna country code (UK=gb). Flag missing or broad "
+            "unknown fields. Country is the ISO two-letter country code (India=in, USA=us, UK=gb). "
+            "Flag missing or broad "
             "role and location. Optional fields never require clarification. Respect explicit "
             "region-wide and remote requests.",
             {"request": state["raw_request"], "answers": state["qa_pairs"]},

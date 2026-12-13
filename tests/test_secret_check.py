@@ -3,14 +3,19 @@
 import subprocess
 from pathlib import Path
 
+import pytest
+
 from scripts.check_secrets import check
 
 
-def test_scan_includes_tracked_and_untracked_but_respects_ignores(tmp_path: Path) -> None:
+@pytest.mark.parametrize("key_name", ["JOOBLE_API_KEY", "JOOBLE_INDIA_API_KEY"])
+def test_scan_includes_tracked_and_untracked_but_respects_ignores(
+    tmp_path: Path, key_name: str
+) -> None:
     """Ignore local credentials and caches while catching leaks in distributable files."""
     subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
     (tmp_path / ".gitignore").write_text(".env\n.cache/\n")
-    (tmp_path / ".env").write_text("JOOBLE_API_KEY=fake-fixture-credential\n")
+    (tmp_path / ".env").write_text(f"{key_name}=fake-fixture-credential\n")
     cache = tmp_path / ".cache"
     cache.mkdir()
     (cache / "test").write_text("fake-fixture-credential")

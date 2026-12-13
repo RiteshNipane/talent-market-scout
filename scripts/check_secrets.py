@@ -9,6 +9,7 @@ from dotenv import dotenv_values
 
 KEY_NAMES = {
     "JOOBLE_API_KEY",
+    "JOOBLE_INDIA_API_KEY",
     "GEMINI_API_KEY",
     "GROQ_API_KEY",
     "NVIDIA_API_KEY",

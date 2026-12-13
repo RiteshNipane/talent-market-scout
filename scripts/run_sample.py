@@ -26,7 +26,7 @@ def main() -> None:
     if offline_enabled():
         parser.exit(2, "OFFLINE=1 cannot generate a live sample.\n")
     if "jooble" not in SOURCE_ADAPTERS:
-        parser.exit(2, "Live Jooble samples require a verified Jooble adapter.\n")
+        parser.exit(2, "Live Jooble samples require the Jooble adapter.\n")
     # A fallback or a cache-only rehearsal cannot satisfy the Jooble submission.
     os.environ["JOBS_SOURCE"] = "jooble"
     missing = missing_keys()

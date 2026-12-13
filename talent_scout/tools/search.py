@@ -12,11 +12,12 @@ from pydantic import BaseModel, Field
 from ..config import COUNTRY_CURRENCY, ROOT, PAGE_SIZE, offline_enabled
 from .sources.adzuna import AdzunaSource
 from .sources.base import JobSource
+from .sources.jooble import JOOBLE_MARKETS, JoobleSource
 from .cache import remaining_evaluation_calls, reserve_evaluation_call
 from .transport import TemporaryFailure
 
 # Selection and sample preflight consult the same set of working adapters.
-SOURCE_ADAPTERS = {"adzuna": AdzunaSource}
+SOURCE_ADAPTERS = {"adzuna": AdzunaSource, "jooble": JoobleSource}
 
 
 class SearchArgs(BaseModel):
@@ -74,6 +75,7 @@ def make_search_tool(
     sleep: Callable = time.sleep,
     credentials: dict | None = None,
     *,
+    post: Callable = httpx.post,
     offline: bool | None = None,
     reserve: Callable[[Path], None] = reserve_evaluation_call,
     source_name: str | None = None,
@@ -94,24 +96,26 @@ def make_search_tool(
             selection = (source_name or os.getenv("JOBS_SOURCE", "auto")).strip().lower()
             if selection not in {"auto", "adzuna", "jooble"}:
                 raise ValueError("JOBS_SOURCE must be auto, jooble or adzuna.")
-            selected_source = "adzuna" if selection == "auto" else selection
-            log["source"] = selected_source
-            if selected_source not in SOURCE_ADAPTERS:
-                raise ValueError("Jooble source unavailable pending verification.")
             if plan["country"] not in COUNTRY_CURRENCY or title not in plan["title_variants"]:
                 raise ValueError("Choose a planned title in a supported country")
-            source: JobSource = SOURCE_ADAPTERS[selected_source](
-                Path(cache_dir), log, get, sleep, credentials, offline, reserve
+            rows = search_with_routing(
+                selection,
+                title,
+                plan,
+                page,
+                Path(cache_dir),
+                log,
+                get,
+                post,
+                sleep,
+                credentials,
+                offline,
+                reserve,
             )
-            rows = [
-                p.model_dump() for p in source.search(title, plan["where"], plan["country"], page)
-            ]
         except (httpx.TransportError, OSError, sqlite3.Error) as exc:
-            log["error"] = f"Adzuna unavailable ({type(exc).__name__})"
+            log["error"] = f"{log['source'].title()} unavailable ({type(exc).__name__})"
         except (ValueError, TemporaryFailure) as exc:
-            log["error"] = (
-                "Invalid Adzuna JSON" if isinstance(exc, json.JSONDecodeError) else str(exc)
-            )
+            log["error"] = safe_failure(exc, log["source"].title())
         try:
             log["calls_remaining"] = {"adzuna": remaining_evaluation_calls(Path(cache_dir))}
         except (ValueError, OSError, sqlite3.Error):
@@ -120,3 +124,101 @@ def make_search_tool(
         return summarize(rows, log, state)
 
     return search_jobs
+
+
+def search_with_routing(
+    selection: str,
+    title: str,
+    plan: dict,
+    page: int,
+    folder: Path,
+    log: dict,
+    get: Callable,
+    post: Callable,
+    sleep: Callable,
+    credentials: dict | None,
+    offline: bool,
+    reserve: Callable[[Path], None],
+) -> list[dict]:
+    """Route supported countries to Jooble first and keep Adzuna as a usable fallback."""
+    country = plan["country"].casefold()
+    if selection == "adzuna" or country not in JOOBLE_MARKETS:
+        if selection == "jooble" and country not in JOOBLE_MARKETS:
+            # A country-scoped Jooble credential cannot serve another market.
+            log["fallback_reason"] = "Jooble supports only India and US; using Adzuna."
+        log["source"] = "adzuna"
+        return run_source(
+            "adzuna",
+            folder,
+            log,
+            title,
+            plan,
+            page,
+            get,
+            post,
+            sleep,
+            credentials,
+            offline,
+            reserve,
+        )
+
+    adzuna_query = log["query"].copy()
+    try:
+        rows = run_source(
+            "jooble",
+            folder,
+            log,
+            title,
+            plan,
+            page,
+            get,
+            post,
+            sleep,
+            credentials,
+            offline,
+            reserve,
+        )
+    except (httpx.TransportError, OSError, sqlite3.Error, ValueError, TemporaryFailure) as exc:
+        log["fallback_reason"] = safe_failure(exc, "Jooble")
+        rows = []
+    if rows:
+        return rows
+
+    log.setdefault("fallback_reason", "Jooble returned no jobs.")
+    # Jooble and Adzuna use different request bodies and have separate cache keys.
+    log.update(source="adzuna", query=adzuna_query, cache_hit=False, raw=0, skipped=0, error="")
+    return run_source(
+        "adzuna", folder, log, title, plan, page, get, post, sleep, credentials, offline, reserve
+    )
+
+
+def run_source(
+    name: str,
+    folder: Path,
+    log: dict,
+    title: str,
+    plan: dict,
+    page: int,
+    get: Callable,
+    post: Callable,
+    sleep: Callable,
+    credentials: dict | None,
+    offline: bool,
+    reserve: Callable[[Path], None],
+) -> list[dict]:
+    """Run one adapter while keeping the model-facing tool contract unchanged."""
+    adapter = SOURCE_ADAPTERS[name]
+    if name == "jooble":
+        source: JobSource = adapter(folder, log, post, sleep, credentials, offline)
+    else:
+        source = adapter(folder, log, get, sleep, credentials, offline, reserve)
+    return [p.model_dump() for p in source.search(title, plan["where"], plan["country"], page)]
+
+
+def safe_failure(error: Exception, source: str) -> str:
+    """Keep provider URLs and response bodies out of audit data and model messages."""
+    if isinstance(error, httpx.TransportError):
+        return f"{source} unavailable ({type(error).__name__})."
+    if isinstance(error, json.JSONDecodeError):
+        return f"{source} returned invalid JSON."
+    return str(error)

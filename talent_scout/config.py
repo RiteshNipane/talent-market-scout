@@ -113,7 +113,9 @@ def missing_keys() -> list[str]:
     """Identify missing inputs without reading secret values into a run log."""
     if offline_enabled():
         return []
-    missing = [k for k in ("ADZUNA_APP_ID", "ADZUNA_APP_KEY") if not os.getenv(k)]
+    adzuna_ready = all(os.getenv(k) for k in ("ADZUNA_APP_ID", "ADZUNA_APP_KEY"))
+    jooble_ready = any(os.getenv(k) for k in ("JOOBLE_API_KEY", "JOOBLE_INDIA_API_KEY"))
+    missing = [] if adzuna_ready or jooble_ready else ["a configured jobs source"]
     if not any(os.getenv(k + "_API_KEY") for k in ("GEMINI", "GROQ", "NVIDIA")):
         missing.append("a configured model provider")
     return missing

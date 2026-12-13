@@ -11,8 +11,10 @@ from talent_scout.nodes.dedupe import unique_postings
 from talent_scout.state import merge_postings
 from talent_scout.tools.cache import page_path, save_page, source_page_path
 from talent_scout.tools.records import parse_row
-from talent_scout.tools.search import audit
+from talent_scout.tools.search import audit, make_search_tool
 from talent_scout.tools.sources.adzuna import AdzunaSource
+from talent_scout.tools.sources.jooble import JoobleSource, parse_jooble_job
+from talent_scout.tools.sources.salary import parse_salary
 
 MARKETS = json.loads((Path(__file__).parent / "fixtures/adzuna_cached_markets.json").read_text())
 
@@ -20,6 +22,33 @@ MARKETS = json.loads((Path(__file__).parent / "fixtures/adzuna_cached_markets.js
 def unexpected_network(*args: object, **kwargs: object) -> None:
     """Any HTTP attempt breaks the offline contract."""
     pytest.fail("Offline search tried to access the network.")
+
+
+class FakeResponse:
+    """Return a fixed provider response without opening a network connection."""
+
+    def __init__(self, status_code: int, payload: dict) -> None:
+        self.status_code = status_code
+        self.payload = payload
+
+    def json(self) -> dict:
+        return self.payload
+
+
+def invoke_search(tool, country: str, location: str | None = None) -> tuple[str, dict]:
+    """Call the bound tool function with a minimal state snapshot."""
+    state = {
+        "search_plan": {
+            "title_variants": ["Data Analyst"],
+            "country": country,
+            "where": location or ("Bengaluru" if country == "in" else "Austin"),
+            "max_days_old": 30,
+            "distance": 10,
+        },
+        "postings": [],
+        "messages": [],
+    }
+    return tool.func(title="Data Analyst", page=1, state=state)
 
 
 @pytest.mark.parametrize("market", MARKETS, ids=["bangalore", "austin"])
@@ -107,6 +136,267 @@ def test_cache_namespaces_and_query_normalization(tmp_path: Path) -> None:
     )
     assert first != source_page_path(tmp_path, "jooble", "in", 1, query)
     assert first != source_page_path(tmp_path, "adzuna", "in", 1, query | {"distance": 50})
+
+
+@pytest.mark.parametrize(
+    ("country", "credential", "endpoint"),
+    [
+        ("in", "india-secret", "https://in.jooble.org/api/india-secret"),
+        ("us", "us-secret", "https://jooble.org/api/us-secret"),
+    ],
+)
+def test_country_routes_to_matching_jooble_key_and_endpoint(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    country: str,
+    credential: str,
+    endpoint: str,
+) -> None:
+    """Use the initial market country to select its country-scoped Jooble credential."""
+    monkeypatch.setenv("JOBS_SOURCE", "auto")
+    request = {}
+
+    def post(url: str, **kwargs: object) -> FakeResponse:
+        request.update(url=url, **kwargs)
+        return FakeResponse(
+            200,
+            {
+                "totalCount": 1,
+                "jobs": [
+                    {
+                        "id": 12,
+                        "title": "Data Analyst",
+                        "company": "Acme",
+                        "location": "Test City",
+                        "snippet": "Python and SQL",
+                        "salary": "$85k",
+                        "updated": "2026-12-01T00:00:00Z",
+                    }
+                ],
+            },
+        )
+
+    tool = make_search_tool(
+        tmp_path,
+        get=unexpected_network,
+        post=post,
+        credentials={"JOOBLE_INDIA_API_KEY" if country == "in" else "JOOBLE_API_KEY": credential},
+        reserve=lambda _: None,
+    )
+    _, artifact = invoke_search(tool, country)
+    assert request["url"] == endpoint
+    assert request["json"] == {
+        "keywords": "Data Analyst",
+        "location": "Bengaluru" if country == "in" else "Austin",
+        "page": 1,
+    }
+    assert artifact["rows"][0]["id"] == "jooble:12"
+    assert artifact["rows"][0]["source"] == "jooble"
+    assert artifact["log"]["source"] == "jooble"
+
+
+def test_other_country_routes_directly_to_adzuna(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Use Adzuna for a country with no configured Jooble market endpoint."""
+    monkeypatch.setenv("JOBS_SOURCE", "auto")
+    calls = []
+
+    def get(url: str, **kwargs: object) -> FakeResponse:
+        calls.append(url)
+        return FakeResponse(
+            200,
+            {
+                "results": [
+                    {
+                        "id": "gb-1",
+                        "title": "Data Analyst",
+                        "company": {"display_name": "Acme"},
+                        "location": {"display_name": "London"},
+                        "description": "Python and SQL",
+                        "created": "2026-12-01",
+                    }
+                ]
+            },
+        )
+
+    tool = make_search_tool(
+        tmp_path,
+        get=get,
+        post=unexpected_network,
+        credentials={"app_id": "fixture", "app_key": "fixture"},
+        reserve=lambda _: None,
+    )
+    _, artifact = invoke_search(tool, "gb")
+    assert len(calls) == 1 and "/gb/search/1" in calls[0]
+    assert artifact["rows"][0]["id"] == "adzuna:gb-1"
+    assert artifact["log"]["source"] == "adzuna"
+
+
+@pytest.mark.parametrize(
+    ("status", "payload", "expected_reason", "expected_attempts"),
+    [
+        (503, {}, "Jooble HTTP 503", 3),
+        (200, {"totalCount": 0, "jobs": []}, "Jooble returned no jobs.", 1),
+    ],
+)
+def test_jooble_failure_or_empty_page_falls_back_to_adzuna(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    status: int,
+    payload: dict,
+    expected_reason: str,
+    expected_attempts: int,
+) -> None:
+    """Preserve usable results when Jooble is unavailable or has no matching jobs."""
+    monkeypatch.setenv("JOBS_SOURCE", "auto")
+    adzuna_calls = []
+    jooble_calls = []
+
+    def post(url: str, **kwargs: object) -> FakeResponse:
+        jooble_calls.append(url)
+        return FakeResponse(status, payload)
+
+    def get(url: str, **kwargs: object) -> FakeResponse:
+        adzuna_calls.append(kwargs["params"])
+        return FakeResponse(200, {"results": []})
+
+    tool = make_search_tool(
+        tmp_path,
+        get=get,
+        post=post,
+        sleep=lambda _: None,
+        credentials={
+            "JOOBLE_INDIA_API_KEY": "india-secret",
+            "app_id": "fixture",
+            "app_key": "fixture",
+        },
+        reserve=lambda _: None,
+    )
+    _, artifact = invoke_search(tool, "in", "Bangalore")
+    assert len(adzuna_calls) == 1
+    assert adzuna_calls[0]["what"] == "Data Analyst"
+    assert "keywords" not in adzuna_calls[0]
+    assert artifact["log"]["source"] == "adzuna"
+    assert artifact["log"]["fallback_reason"] == expected_reason
+    assert len(jooble_calls) == expected_attempts
+    assert artifact["log"]["error"] == ""
+
+
+def test_jooble_cache_is_used_offline_without_a_key(tmp_path: Path) -> None:
+    """Replay a Jooble page from its source namespace without requiring credentials."""
+    params = {"keywords": "Data Analyst", "location": "Bengaluru", "page": 1}
+    save_page(
+        source_page_path(tmp_path, "jooble", "in", 1, params),
+        {
+            "results": [
+                {
+                    "id": 42,
+                    "title": "Data Analyst",
+                    "company": "Acme",
+                    "location": "Bengaluru",
+                    "snippet": "SQL",
+                    "salary": "8-12 LPA",
+                    "updated": "2026-12-01",
+                }
+            ]
+        },
+    )
+    log = audit(
+        "Data Analyst",
+        1,
+        dict(country="in", where="Bengaluru", max_days_old=30, distance=10),
+    )
+    source = JoobleSource(tmp_path, log, post=unexpected_network, offline=True)
+    result = source.search("Data Analyst", "Bengaluru", "in", 1)
+    assert result[0].id == "jooble:42"
+    assert result[0].salary_min == 800000
+    assert result[0].salary_max == 1200000
+    assert log["cache_hit"] and log["http_attempts"] == 0
+
+
+def test_auto_fallback_keeps_legacy_adzuna_cache_usable(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Fall back to a previously cached Adzuna page before asking for Adzuna credentials."""
+    monkeypatch.setenv("JOBS_SOURCE", "auto")
+    monkeypatch.delenv("JOOBLE_INDIA_API_KEY", raising=False)
+    monkeypatch.delenv("JOOBLE_API_KEY", raising=False)
+    cached = MARKETS[0]
+    save_page(page_path(tmp_path, "in", 1, cached["query"]), {"results": cached["results"]})
+    tool = make_search_tool(
+        tmp_path, get=unexpected_network, post=unexpected_network, offline=False
+    )
+    _, artifact = invoke_search(tool, "in", "Bangalore")
+    assert artifact["rows"][0]["id"] == f"adzuna:{cached['results'][0]['id']}"
+    assert artifact["log"]["source"] == "adzuna"
+    assert artifact["log"]["cache_hit"]
+    assert artifact["log"]["http_attempts"] == 0
+
+
+@pytest.mark.parametrize(
+    ("text", "minimum", "maximum", "period", "currency"),
+    [
+        ("$85k", 85000, 85000, None, "USD"),
+        ("$100k - $120k per year", 100000, 120000, "annual", "USD"),
+        ("INR 8-12 LPA", 800000, 1200000, "annual", "INR"),
+        ("₹20 lakh annually", 2000000, 2000000, "annual", "INR"),
+        ("Rs. 2 crores annually", 20000000, 20000000, "annual", "INR"),
+        ("£20 per hour", 20, 20, "hourly", "GBP"),
+        ("€200/day", 200, 200, "daily", "EUR"),
+        ("GBP 5000/month", 5000, 5000, "monthly", "GBP"),
+        ("EUR 80k per annum", 80000, 80000, "annual", "EUR"),
+        ("Competitive", None, None, None, None),
+        ("Negotiable", None, None, None, None),
+        ("", None, None, None, None),
+    ],
+)
+def test_salary_parser_uses_only_explicit_numeric_values(
+    text: str,
+    minimum: float | None,
+    maximum: float | None,
+    period: str | None,
+    currency: str | None,
+) -> None:
+    """Keep nonnumeric salary claims out of pay statistics and parse common units."""
+    parsed = parse_salary(text, "USD" if "$" in text else "INR")
+    assert parsed.minimum == minimum
+    assert parsed.maximum == maximum
+    assert parsed.period == period
+    assert parsed.currency == currency
+
+
+def test_jooble_fields_map_to_source_prefixed_posting() -> None:
+    """Preserve the documented Jooble identity, updated time and listed pay evidence."""
+    posting = parse_jooble_job(
+        {
+            "id": 123,
+            "title": "Data Analyst",
+            "company": "Acme",
+            "location": "Austin",
+            "snippet": "SQL and Python",
+            "salary": "$100k - $120k per year",
+            "updated": "2026-12-01T00:00:00Z",
+        },
+        "us",
+        "Austin",
+    )
+    assert posting.id == "jooble:123"
+    assert posting.created == "2026-12-01T00:00:00Z"
+    assert posting.salary_source == "listed" and posting.disclosed
+    assert posting.salary_min == 100000 and posting.salary_max == 120000
+
+
+def test_sanitized_jooble_fixture_maps_documented_response_fields() -> None:
+    """Exercise the parser against the one sanitized live response captured for this adapter."""
+    fixture = json.loads((Path(__file__).parent / "fixtures/jooble_sample.json").read_text())
+    row = fixture["jobs"][0]
+    posting = parse_jooble_job(row, "us", "New York")
+    assert posting.id == f"jooble:{row['id']}"
+    assert posting.title == row["title"]
+    assert posting.company == row["company"]
+    assert posting.created == row["updated"]
+    assert posting.salary_source == "none"
 
 
 @pytest.mark.parametrize("flag", [True, False], ids=["cli-flag", "environment"])

@@ -36,7 +36,7 @@ def drive(graph: CompiledStateGraph, request: str, ask: Callable[[str], str] = i
 
 def main() -> None:
     """Run a live request or a clearly labelled historical example."""
-    parser = argparse.ArgumentParser(description="Scout hiring demand from Adzuna postings.")
+    parser = argparse.ArgumentParser(description="Scout hiring demand from job postings.")
     parser.add_argument("request")
     parser.add_argument(
         "--offline",
