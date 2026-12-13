@@ -45,6 +45,23 @@ def test_start_requires_authentication_before_building_graph(monkeypatch) -> Non
     assert response.status_code == 401
 
 
+def test_start_returns_a_readable_configuration_error(monkeypatch) -> None:
+    monkeypatch.setenv("SCOUT_UI_PASSWORD", "safe-test-password")
+
+    def missing_model_configuration():
+        raise ValueError("Missing a model configuration.")
+
+    monkeypatch.setattr(web_api, "graph", missing_model_configuration)
+    response = client().post(
+        "/api/runs",
+        json={"request": "Engineer in Mumbai, India"},
+        auth=("scout", "safe-test-password"),
+    )
+
+    assert response.status_code == 503
+    assert response.json() == {"detail": "Missing a model configuration."}
+
+
 def test_stream_reports_pause_and_limits_run_to_authenticated_owner(monkeypatch) -> None:
     monkeypatch.setenv("SCOUT_UI_PASSWORD", "safe-test-password")
     monkeypatch.setenv("SCOUT_USER_ID", "owner")

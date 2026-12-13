@@ -144,7 +144,7 @@ def start_run(payload: StartRequest, owner: str = Depends(user_id)) -> Streaming
     """Start a run and stream visible progress to the minimal web UI."""
     try:
         graph()
-    except RuntimeError as exc:
+    except (RuntimeError, ValueError) as exc:
         raise HTTPException(503, str(exc)) from None
     thread_id = uuid4().hex
     command = {

@@ -25,6 +25,24 @@ from .config import MODEL_ATTEMPTS, PROVIDER_RPM, ROOT, TIMEOUT, TOKEN_LIMIT
 logger = logging.getLogger(__name__)
 _batch_slots = BoundedSemaphore(CONCURRENCY)
 
+# Local .env.example is not included in Vercel deployments, so keep working defaults here.
+DEFAULT_MODELS = {
+    "gemini": {
+        "intake": "gemini-3.1-flash-lite",
+        "plan_search": "gemini-3.1-flash-lite",
+        "fetch_agent": "gemini-3.1-flash-lite",
+        "analyze_batch": "gemini-3.1-flash-lite",
+        "write_brief": "gemini-3.5-flash-lite",
+    },
+    "groq": {
+        "intake": "openai/gpt-oss-20b",
+        "plan_search": "openai/gpt-oss-20b",
+        "fetch_agent": "openai/gpt-oss-20b",
+        "analyze_batch": "openai/gpt-oss-20b",
+        "write_brief": "openai/gpt-oss-120b",
+    },
+}
+
 
 @lru_cache
 def limiter(provider: str) -> InMemoryRateLimiter:
@@ -46,9 +64,9 @@ def candidates(node: str) -> list[tuple[str, str, Any]]:
         if not key:
             continue
         variable = f"{provider}_{node}_MODEL".upper()
-        model = os.getenv(variable)
+        model = os.getenv(variable) or DEFAULT_MODELS.get(provider, {}).get(node)
         if not model:
-            raise ValueError(f"Missing {variable}. Check the per-node model configuration.")
+            raise ValueError(f"Missing {variable}. Set a model for this provider and node.")
         options = (
             {"base_url": "https://integrate.api.nvidia.com/v1", "use_responses_api": False}
             if provider == "nvidia"
