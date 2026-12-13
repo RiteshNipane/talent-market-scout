@@ -11,6 +11,7 @@ langchain-google-genai==4.6.0
 langchain-groq==1.2.1
 httpx==0.28.1
 pydantic==2.14.3
+pypdf==7.3.1
 python-dotenv==1.2.4
 tenacity==9.1.4
 rapidfuzz==3.14.3

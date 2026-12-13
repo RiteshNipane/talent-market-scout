@@ -52,6 +52,12 @@
       button:hover:not(:disabled) { background: #155b4b; transform: translateY(-1px); }
       button:disabled { opacity: .62; cursor: wait; }
       .action-row { display: flex; flex-wrap: wrap; align-items: center; gap: 14px 20px; margin-top: 16px; }
+      .upload-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 10px; margin-top: 14px; }
+      .upload-row label { margin-bottom: 5px; color: #68766f; font-size: .8rem; }
+      #jd-pdf { padding: 8px; font-size: .82rem; }
+      .secondary-action { border: 1px solid #d7e0da; background: #fff; color: #31584a; }
+      .secondary-action:hover:not(:disabled) { border-color: #9ab9aa; background: #f7faf8; }
+      #pdf-status { min-height: 1.3em; margin: 7px 0 0; color: #75817b; font-size: .82rem; }
       #status { display: flex; align-items: center; gap: 9px; min-height: 24px; color: #65736c; font-size: .85rem; }
       #progress { margin: 0; }
       .status-indicator { width: 7px; height: 7px; border-radius: 50%; background: #b9c4bd; }
@@ -81,6 +87,7 @@
         .workspace-tag::before { width: 8px; height: 8px; }
         .plan-grid { grid-template-columns: 1fr; }
         .plan-grid .form-field:first-child { grid-column: auto; }
+        .upload-row { grid-template-columns: 1fr; }
       }
       @media (prefers-reduced-motion: reduce) {
         *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; }
@@ -122,9 +129,14 @@
           <div><p class="eyebrow">NEW SEARCH</p><h2>Describe the role</h2></div>
           <span class="step-tag">01 / 03</span>
         </div>
-        <label for="request">Role and location</label>
-        <p id="request-help" class="field-help">Plain language is enough. Example: Engineer in Mumbai, India.</p>
-        <textarea id="request" aria-describedby="request-help" placeholder="Engineer in Mumbai, India"></textarea>
+        <label for="request">Hiring request or job description</label>
+        <p id="request-help" class="field-help">Enter a role and location, or add a PDF. Extracted text appears here for review before the search starts.</p>
+        <textarea id="request" maxlength="20000" aria-describedby="request-help" placeholder="Data analyst in Mumbai, India"></textarea>
+        <div class="upload-row">
+          <div><label for="jd-pdf">Job description PDF (4 MB max)</label><input id="jd-pdf" type="file" accept="application/pdf,.pdf" /></div>
+          <button id="extract-pdf" class="secondary-action" type="button">Extract PDF text</button>
+        </div>
+        <p id="pdf-status" role="status" aria-live="polite"></p>
         <div class="action-row">
           <button id="start">Build search plan</button>
           <div id="status" role="status" aria-live="polite">
@@ -141,6 +153,7 @@
     <script>
       let password = "";
       let threadId = sessionStorage.getItem("scout_thread_id") || "";
+      let runActive = false;
       const $ = (id) => document.getElementById(id);
       let fieldCounter = 0;
       const authHeaders = () => {
@@ -173,6 +186,8 @@
       function renderState(state) {
         threadId = state.thread_id;
         sessionStorage.setItem("scout_thread_id", threadId);
+        runActive = state.status === "running";
+        $("start").disabled = runActive;
         setLoading(false);
         $("progress").className = "";
         $("pause").replaceChildren();
@@ -233,16 +248,80 @@
 
       function readableError(error) {
         const message = String(error?.message || "");
-        if (/network|fetch failed|load failed/i.test(message)) {
+        if (/network|fetch failed|load failed|connection interrupted/i.test(message)) {
           return "Connection interrupted. Refresh to restore the run's saved state.";
         }
         return message || "The request could not be completed.";
       }
 
+      function isConnectionError(error) {
+        return /network|fetch failed|load failed|connection interrupted/i.test(
+          String(error?.message || ""),
+        );
+      }
+
+      const wait = (milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds));
+
+      async function restoreSavedRun() {
+        if (!threadId) return false;
+        const deadline = Date.now() + 280000;
+        while (Date.now() < deadline) {
+          try {
+            const response = await fetch(`/api/runs/${encodeURIComponent(threadId)}`, {
+              headers: authHeaders(),
+            });
+            if (response.status === 404) {
+              await wait(1500);
+              continue;
+            }
+            if (!response.ok) return false;
+            const state = await response.json();
+            if (state.status === "running") {
+              runActive = true;
+              $("start").disabled = true;
+              setLoading(true, "The saved run is still processing...");
+              await wait(4000);
+              continue;
+            }
+            renderState(state);
+            if (state.status === "paused") {
+              $("progress").textContent = state.pause.kind === "plan"
+                ? "Connection restored. Your saved plan is ready to review."
+                : "Connection restored. Answer the saved question to continue.";
+            }
+            return true;
+          } catch {
+            await wait(3000);
+          }
+        }
+        runActive = true;
+        $("start").disabled = true;
+        setLoading(false, "The saved run is still active. Refresh to check its latest state.");
+        return true;
+      }
+
+      async function handleRunError(error) {
+        if (isConnectionError(error)) {
+          setLoading(true, "Connection interrupted. Restoring the saved run...");
+          if (await restoreSavedRun()) return true;
+        }
+        runActive = false;
+        $("start").disabled = false;
+        setLoading(false, readableError(error));
+        $("progress").className = "error";
+        return false;
+      }
+
       async function consume(response) {
         if (!response.ok) {
           const data = await response.json().catch(() => ({}));
+          if (response.status === 409 && await restoreSavedRun()) return;
           throw new Error(data.detail || "The request could not be completed.");
+        }
+        const responseThreadId = response.headers.get("X-Run-Id");
+        if (responseThreadId) {
+          threadId = responseThreadId;
+          sessionStorage.setItem("scout_thread_id", threadId);
         }
         const reader = response.body.getReader();
         const decoder = new TextDecoder();
@@ -265,6 +344,7 @@
                 sessionStorage.setItem("scout_thread_id", threadId);
               }
               if (name === "step") setLoading(true, payload.label);
+              if (name === "heartbeat") setLoading(true, payload.label);
               if (name === "state") {
                 renderState(payload);
                 receivedState = true;
@@ -282,6 +362,8 @@
       async function resume(payload) {
         const buttons = $("pause").querySelectorAll("button");
         buttons.forEach((button) => { button.disabled = true; });
+        runActive = true;
+        $("start").disabled = true;
         $("progress").className = "";
         setLoading(true, "Continuing the market analysis...");
         try {
@@ -291,11 +373,55 @@
           });
           await consume(response);
         } catch (error) {
-          setLoading(false, readableError(error));
-          $("progress").className = "error";
-          buttons.forEach((button) => { button.disabled = false; });
+          const restored = await handleRunError(error);
+          if (!restored) buttons.forEach((button) => { button.disabled = false; });
         }
       }
+
+      $("jd-pdf").onchange = () => { $("pdf-status").textContent = ""; };
+
+      $("extract-pdf").onclick = async () => {
+        const file = $("jd-pdf").files[0];
+        if (!file) {
+          $("pdf-status").textContent = "Choose a job description PDF first.";
+          return;
+        }
+        if (file.size > 4 * 1024 * 1024) {
+          $("pdf-status").textContent = "PDF is too large. The upload limit is 4 MB.";
+          return;
+        }
+        const button = $("extract-pdf");
+        button.disabled = true;
+        $("pdf-status").textContent = "";
+        $("progress").className = "";
+        setLoading(true, "Extracting text from the PDF...");
+        try {
+          const response = await fetch("/api/extract", {
+            method: "POST",
+            headers: { ...authHeaders(), "Content-Type": "application/pdf" },
+            body: file,
+          });
+          const data = await response.json().catch(() => ({}));
+          if (!response.ok) throw new Error(data.detail || "The PDF could not be read.");
+          const existing = $("request").value.trim();
+          const extracted = data.text.trim();
+          const combined = existing
+            ? `${existing}\n\nJob description from PDF:\n${extracted}`
+            : extracted;
+          if (combined.length > 20000) {
+            throw new Error("Combined request is too long. Shorten the text before using this PDF.");
+          }
+          $("request").value = combined;
+          $("pdf-status").textContent = `Extracted ${extracted.length.toLocaleString()} characters from ${file.name}. Review the role and location before continuing.`;
+          setLoading(false, "PDF text is ready to review.");
+        } catch (error) {
+          $("pdf-status").textContent = String(error?.message || "The PDF could not be read.");
+          setLoading(false, "PDF extraction could not be completed.");
+          $("progress").className = "error";
+        } finally {
+          button.disabled = false;
+        }
+      };
 
       $("unlock").onclick = async () => {
         password = $("password").value;
@@ -308,7 +434,10 @@
             const saved = await fetch(`/api/runs/${encodeURIComponent(threadId)}`, {
               headers: authHeaders(),
             });
-            if (saved.ok) renderState(await saved.json());
+            if (saved.ok) {
+              renderState(await saved.json());
+              if (runActive) await restoreSavedRun();
+            }
             else sessionStorage.removeItem("scout_thread_id");
           }
         } else if (response.status === 503) {
@@ -325,6 +454,7 @@
           return;
         }
         $("start").disabled = true;
+        runActive = true;
         $("progress").className = "";
         $("pause").replaceChildren();
         $("report-panel").hidden = true;
@@ -339,10 +469,9 @@
           });
           await consume(response);
         } catch (error) {
-          setLoading(false, readableError(error));
-          $("progress").className = "error";
+          await handleRunError(error);
         } finally {
-          $("start").disabled = false;
+          $("start").disabled = runActive;
         }
       };
     </script>

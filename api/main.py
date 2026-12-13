@@ -3,18 +3,22 @@
 import hmac
 import json
 import os
+from io import BytesIO
 from collections.abc import Iterator
 from functools import lru_cache
 from pathlib import Path
+from queue import Empty, Queue
+from threading import Thread
 from typing import Any
 from uuid import uuid4
 
-from fastapi import Depends, FastAPI, HTTPException
+from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.responses import StreamingResponse
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
 from fastapi.staticfiles import StaticFiles
 from langgraph.graph.state import CompiledStateGraph
 from langgraph.types import Command
+from pypdf import PdfReader
 from pydantic import BaseModel, Field
 
 from talent_scout.config import CONCURRENCY, missing_keys
@@ -36,10 +40,14 @@ STEP_LABELS = {
     "aggregate": "Calculating market evidence",
     "write_brief": "Writing the brief",
 }
+MAX_REQUEST_CHARS = 20_000
+MAX_PDF_BYTES = 4 * 1024 * 1024
+MAX_PDF_PAGES = 30
+KEEPALIVE_SECONDS = 12
 
 
 class StartRequest(BaseModel):
-    request: str = Field(min_length=5, max_length=2000)
+    request: str = Field(min_length=5, max_length=MAX_REQUEST_CHARS)
 
 
 class ResumeRequest(BaseModel):
@@ -107,24 +115,54 @@ def event(name: str, payload: dict[str, Any]) -> str:
     return f"event: {name}\ndata: {json.dumps(payload, ensure_ascii=False)}\n\n"
 
 
-def stream_run(command: dict[str, Any] | Command, thread_id: str, owner: str) -> Iterator[str]:
-    """Yield real-time node updates, then the next pause or completed brief."""
-    config = graph_config(thread_id)
+def produce_run_events(
+    command: dict[str, Any] | Command,
+    thread_id: str,
+    owner: str,
+    messages: Queue[str | None],
+) -> None:
+    """Run blocking graph steps away from the response loop so it can send keepalives."""
     try:
-        yield event("run", {"thread_id": thread_id})
+        config = graph_config(thread_id)
         for update in graph().stream(command, config, stream_mode="updates"):
             for node in update:
-                yield event("step", {"label": STEP_LABELS.get(node, "Working")})
-        yield event("state", public_state(thread_id, owner))
+                messages.put(event("step", {"label": STEP_LABELS.get(node, "Working")}))
+        messages.put(event("state", public_state(thread_id, owner)))
     except Exception as exc:
         # Provider exceptions can contain credentials or request URLs; return only the type.
-        yield event(
-            "error",
-            {
-                "message": "Run stopped. Check hosted configuration and provider quota.",
-                "error_type": type(exc).__name__,
-            },
+        messages.put(
+            event(
+                "error",
+                {
+                    "message": "Run stopped. Check hosted configuration and provider quota.",
+                    "error_type": type(exc).__name__,
+                },
+            )
         )
+    finally:
+        messages.put(None)
+
+
+def stream_run(command: dict[str, Any] | Command, thread_id: str, owner: str) -> Iterator[str]:
+    """Yield progress plus heartbeat events while a graph node is waiting on a provider."""
+    messages: Queue[str | None] = Queue()
+    worker = Thread(
+        target=produce_run_events,
+        args=(command, thread_id, owner, messages),
+        daemon=True,
+    )
+    yield event("run", {"thread_id": thread_id})
+    worker.start()
+    while True:
+        try:
+            message = messages.get(timeout=KEEPALIVE_SECONDS)
+        except Empty:
+            # A long LLM or job-source call should not leave the browser stream idle.
+            yield event("heartbeat", {"label": "The run is still processing..."})
+            continue
+        if message is None:
+            return
+        yield message
 
 
 @app.get("/api/health")
@@ -137,6 +175,64 @@ def health() -> dict[str, str]:
 def check_auth(owner: str = Depends(user_id)) -> dict[str, bool]:
     """Validate the UI password without starting a market run."""
     return {"authenticated": bool(owner)}
+
+
+def extract_pdf_text(content: bytes) -> str:
+    """Extract bounded, selectable PDF text without persisting the uploaded file."""
+    if len(content) > MAX_PDF_BYTES:
+        raise HTTPException(413, "PDF is too large. The upload limit is 4 MB.")
+    if not content.startswith(b"%PDF-"):
+        raise HTTPException(415, "Choose a valid PDF file.")
+    try:
+        reader = PdfReader(BytesIO(content), strict=False)
+        if reader.is_encrypted:
+            raise HTTPException(422, "This PDF is password-protected. Unlock it before uploading.")
+        if len(reader.pages) > MAX_PDF_PAGES:
+            raise HTTPException(413, "This PDF has more than 30 pages. Upload a shorter job brief.")
+        extracted_pages = []
+        extracted_length = 0
+        for page in reader.pages:
+            page_text = (page.extract_text() or "").strip()
+            if page_text:
+                extracted_length += len(page_text)
+                if extracted_length > MAX_REQUEST_CHARS:
+                    raise HTTPException(
+                        413,
+                        "Extracted text exceeds 20,000 characters. Upload a shorter brief.",
+                    )
+                extracted_pages.append(page_text)
+        text = "\n\n".join(extracted_pages)
+    except HTTPException:
+        raise
+    except Exception:
+        raise HTTPException(
+            422, "This PDF could not be read. Try saving it as a standard PDF."
+        ) from None
+    if not text:
+        raise HTTPException(
+            422,
+            "No selectable text was found. This may be a scanned PDF; paste its text instead.",
+        )
+    if len(text) > MAX_REQUEST_CHARS:
+        raise HTTPException(
+            413, "Extracted text exceeds 20,000 characters. Upload a shorter brief."
+        )
+    return text
+
+
+@app.post("/api/extract")
+async def extract_pdf(request: Request, _owner: str = Depends(user_id)) -> dict[str, str]:
+    """Return text for user review before any job details are sent to a model."""
+    content_type = request.headers.get("content-type", "").split(";", maxsplit=1)[0]
+    if content_type.strip().lower() != "application/pdf":
+        raise HTTPException(415, "Upload the job description as a PDF file.")
+    try:
+        content_length = int(request.headers.get("content-length", "0"))
+    except ValueError:
+        raise HTTPException(400, "The upload size could not be read.") from None
+    if content_length > MAX_PDF_BYTES:
+        raise HTTPException(413, "PDF is too large. The upload limit is 4 MB.")
+    return {"text": extract_pdf_text(await request.body())}
 
 
 @app.post("/api/runs")
@@ -155,7 +251,11 @@ def start_run(payload: StartRequest, owner: str = Depends(user_id)) -> Streaming
     return StreamingResponse(
         stream_run(command, thread_id, owner),
         media_type="text/event-stream",
-        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+        headers={
+            "Cache-Control": "no-cache, no-transform",
+            "X-Accel-Buffering": "no",
+            "X-Run-Id": thread_id,
+        },
     )
 
 
@@ -189,7 +289,11 @@ def resume_run(
     return StreamingResponse(
         stream_run(Command(resume=resume), thread_id, owner),
         media_type="text/event-stream",
-        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+        headers={
+            "Cache-Control": "no-cache, no-transform",
+            "X-Accel-Buffering": "no",
+            "X-Run-Id": thread_id,
+        },
     )
 
 
