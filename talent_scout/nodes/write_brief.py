@@ -31,8 +31,9 @@ def write_brief(state: ScoutState, config: RunnableConfig, model: Runnable) -> d
             location = state["parsed_request"].get("location") or "that location"
             # Avoid spending a writer call to explain a market this application cannot search.
             truth.summary = (
-                "This scout currently supports India searches. No job search was run for "
-                f"{location}. Try an Indian city such as Mumbai, Pune or Bengaluru."
+                "This scout does not support the requested country. No job search was run for "
+                f"{location}. India uses Jooble; supported international markets use Adzuna. "
+                "Choose a supported country and location."
             )
             notes.append("Out-of-scope market; no jobs source was called.")
         truth.run_notes = report_notes(state, notes)

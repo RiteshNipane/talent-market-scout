@@ -1,12 +1,13 @@
 from __future__ import annotations
 from pathlib import Path
+import httpx
 import pytest
 from langgraph.types import Command
 from langchain_core.runnables import RunnableLambda
 
 from cli import drive
 from talent_scout.graph import build_graph
-from talent_scout.schemas import ParsedRequest
+from talent_scout.schemas import ParsedRequest, SearchPlan
 from talent_scout.tools.search import make_search_tool
 from .fakes import FixtureModel, fixture_tool
 
@@ -73,8 +74,74 @@ def test_server_guards_recheck_browser_intake_before_search(tmp_path: Path) -> N
     assert not paused["fetch_log"]
 
 
-def test_out_of_scope_texas_gets_friendly_message_without_search(tmp_path: Path) -> None:
-    """Unsupported location requests end with a helpful explanation and no jobs API call."""
+def test_us_prompt_routes_to_adzuna(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A parsed US market reaches Adzuna without a Jooble request or India pause."""
+    monkeypatch.setenv("LLM_CACHE_PATH", str(tmp_path / "llm_cache.sqlite3"))
+    monkeypatch.setenv("ANALYSIS_CACHE_PATH", str(tmp_path / "analysis_cache.sqlite3"))
+    requests = []
+
+    class USRequest(FixtureModel):
+        def with_structured_output(self, schema: type) -> RunnableLambda:
+            if schema is ParsedRequest:
+                return RunnableLambda(
+                    lambda _: ParsedRequest(
+                        role="Data Analyst",
+                        location="Austin",
+                        country="us",
+                        location_scope="city",
+                    )
+                )
+            if schema is SearchPlan:
+                return RunnableLambda(
+                    lambda _: SearchPlan(
+                        title_variants=["Data Analyst"],
+                        country="us",
+                        where="Austin",
+                        target_postings=1,
+                        min_relevant=1,
+                    )
+                )
+            return super().with_structured_output(schema)
+
+    def get(url: str, **kwargs: object) -> httpx.Response:
+        requests.append(url)
+        return httpx.Response(
+            200,
+            json={
+                "results": [
+                    {
+                        "id": "us-1",
+                        "title": "Data Analyst",
+                        "company": {"display_name": "Acme"},
+                        "location": {"display_name": "Austin, TX"},
+                        "description": "SQL and Python",
+                        "created": "2026-12-01T00:00:00Z",
+                    }
+                ]
+            },
+        )
+
+    search = make_search_tool(
+        tmp_path,
+        get=get,
+        post=lambda *_args, **_kwargs: pytest.fail("US requests must not call Jooble"),
+        credentials={"app_id": "fixture", "app_key": "fixture"},
+        reserve=lambda _: None,
+    )
+    state = drive(
+        build_graph(model=USRequest(), search=search),
+        "Data Analyst in Austin, Texas",
+        ask=lambda _question: pytest.fail("A supported US city should not need clarification"),
+    )
+
+    assert len(requests) == 1
+    assert "/us/search/1" in requests[0]
+    assert state["fetch_log"][0]["source"] == "adzuna"
+    assert state["relevant"][0]["id"] == "adzuna:us-1"
+
+
+def test_unsupported_market_gets_friendly_message_without_search(tmp_path: Path) -> None:
+    """Unknown Adzuna markets end with a helpful explanation and no jobs API call."""
 
     class TexasRequest(FixtureModel):
         def with_structured_output(self, schema: type) -> RunnableLambda:
@@ -82,8 +149,8 @@ def test_out_of_scope_texas_gets_friendly_message_without_search(tmp_path: Path)
                 return RunnableLambda(
                     lambda _: ParsedRequest(
                         role="Software Engineer",
-                        location="Texas",
-                        country="us",
+                        location="Tokyo",
+                        country="jp",
                         location_scope="region",
                     )
                 )
@@ -100,11 +167,11 @@ def test_out_of_scope_texas_gets_friendly_message_without_search(tmp_path: Path)
         offline=False,
     )
     graph = build_graph(model=TexasRequest(), search=search)
-    state = drive(graph, "Engineer, Texas", ask=lambda _question: "Texas")
+    state = drive(graph, "Software Engineer in Tokyo, Japan", ask=lambda _question: "Tokyo")
 
     assert not state["fetch_log"]
-    assert "supports India searches" in state["brief"]["summary"]
-    assert "No job search was run" in state["brief_markdown"]
+    assert "does not support the requested country" in state["brief"]["summary"]
+    assert "No job search was run for Tokyo" in state["brief_markdown"]
 
 
 @pytest.mark.parametrize("status", [429, 503, "timeout"])

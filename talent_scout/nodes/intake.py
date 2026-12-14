@@ -32,22 +32,28 @@ def correct_location_and_title(request: ParsedRequest, state: dict) -> None:
 
 
 def questions_for(request: ParsedRequest) -> list[str]:
-    """Ask only about fields that can materially change the India market search."""
+    """Ask only about fields that can materially change the supported-market search."""
     location = request.location.strip().casefold()
     questions = {}
     if not request.role.strip() or request.role.strip().lower() in GENERIC:
         questions["role"] = "Which role or specialism should I search for?"
     if not location or request.country not in COUNTRY_CURRENCY:
         questions["location"] = (
-            "This scout covers India only. Which city in India should I search "
-            "(e.g., Bangalore, Hyderabad, Pune)?"
+            "India searches use Jooble; supported international markets use Adzuna. "
+            "Which supported country and city should I search? Adzuna markets include "
+            "the US, UK, Canada, Australia, Germany, and France."
         )
     elif (
         request.location_scope in {"region", "country"} or location in INDIA_REGIONS
     ) and request.work_mode.lower() != "remote":
-        questions["location"] = (
-            "Which city in India should I focus on, or should I cover the whole region?"
-        )
+        if request.country == "in" or location in INDIA_REGIONS:
+            questions["location"] = (
+                "Which city in India should I focus on, or should I cover the whole region?"
+            )
+        else:
+            questions["location"] = (
+                f"Which city in {request.location}, or should I cover the broader area?"
+            )
     for item in request.ambiguities:
         if item.field in {"role", "location", "country"}:
             questions.setdefault(item.field, item.suggested_question)
@@ -68,8 +74,10 @@ def parse_scope(state: dict, model: Runnable) -> tuple[ParsedRequest, list[dict]
             model,
             ParsedRequest,
             "Extract the hiring request using the clarification history. Use an empty string for "
-            "unknown fields. This tool covers India only (country code 'in'; if the user asks for "
-            "another country, keep its two-letter code so validation can ask or reject). "
+            "unknown fields. India (country code 'in') uses Jooble. These Adzuna country codes "
+            "are supported: us, gb, au, ca, de, fr, nl, be, at, ch, it, es, pl, sg, nz, za, br, mx. "
+            "Use the two-letter code for the requested country. Preserve an unsupported country's "
+            "code so validation can ask the user to choose a supported market. "
             "Flag missing or broad role and location. Optional fields never require clarification. "
             "Respect explicit region-wide and remote requests.",
             {

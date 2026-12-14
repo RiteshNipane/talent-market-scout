@@ -36,7 +36,7 @@ The CLI writes `brief.md`, `brief.json`, and `run_log.md` under `runs/<run_id>/`
 | Intake | Parses a role, location, seniority, work mode, and currency. A specific role in a recognized Indian city can use a deterministic fast path; other requests use the configured server model by default. |
 | Clarification | Runs server-side scope checks after every parser, including optional browser intake. It asks targeted follow-up questions for broad roles or unclear/unsupported locations, with at most two clarification rounds. |
 | Search planning | Suggests up to five related titles and a date window, radius, target, and minimum evidence count. The web and Streamlit UIs pause so the user can edit and approve the plan before search. The CLI continues without this approval pause by default. |
-| Job data | Routes India searches to Jooble, with Adzuna as an optional fallback. Source-specific page caches preserve existing Adzuna cache entries. |
+| Job data | Routes India searches to Jooble, with Adzuna fallback. Routes supported non-India country requests directly to Adzuna using that country's endpoint. Source-specific page caches preserve existing Adzuna cache entries. |
 | Evidence analysis | Deduplicates source-prefixed posting IDs, filters likely title matches, extracts relevant skills, seniority, work mode, and explicitly listed salary details, then computes statistics in Python. |
 | Parallel graph work | Uses LangGraph `Send` to analyze batches of up to 40 postings in parallel, then rejoins results before calculating the report. |
 | Resilience | Retries temporary provider throttling, asks once for corrected structured output, then tries the next configured model provider. A deterministic report is available if the brief-writing model fails. |
@@ -87,11 +87,13 @@ The fetch agent can make bounded calls to the single `search_jobs` tool. The too
 
 Server-side intake is the default. `BROWSER_INTAKE=1` is an opt-in for the hosted browser UI: WebLLM downloads and caches the Qwen3 1.7B quantized model in the browser and requires WebGPU plus HTTPS or localhost. If it cannot load or return a valid parse, the UI reports the fallback and sends the original request or clarification answers to server intake. Regardless of parser, deterministic server-side ambiguity and country checks run before a job search. Browser-local intake only replaces the intake parse; it does not make planning, search, analysis, or report writing local.
 
-The supported market is India. Requests for another country are clarified or stopped before a job source is called. The request accepts plain text only; PDF extraction is not implemented. Hosted request text is limited to 20,000 characters.
+India uses Jooble; supported Adzuna country markets are searched through Adzuna. An unsupported country is clarified or stopped before a job source is called. The request accepts plain text only; PDF extraction is not implemented. Hosted request text is limited to 20,000 characters.
 
 ## Job-source routing and limits
 
-The current product is scoped to India. `JOBS_SOURCE=auto` checks a matching page cache first, then searches Jooble India; an empty or failed Jooble result can fall back to Adzuna. `JOBS_SOURCE=jooble` prefers Jooble with Adzuna fallback. `JOBS_SOURCE=adzuna` selects Adzuna. Both adapters use source-specific cache keys.
+`JOBS_SOURCE=auto` checks a matching source-specific page cache first. For India it searches Jooble, falling back to Adzuna when Jooble fails or returns no jobs. For other supported country codes it goes directly to Adzuna and uses that code in Adzuna's country-specific endpoint. `JOBS_SOURCE=jooble` still routes non-India markets to Adzuna because the configured Jooble credential is India-scoped. `JOBS_SOURCE=adzuna` selects Adzuna for all supported markets. The [Adzuna search endpoint](https://developer.adzuna.com/docs/search) uses the country in `jobs/{country}/search/{page}`.
+
+Supported Adzuna country codes and native currencies are: `us` USD, `gb` GBP, `au` AUD, `ca` CAD, `de`/`fr`/`nl`/`be`/`at`/`it`/`es` EUR, `ch` CHF, `pl` PLN, `sg` SGD, `nz` NZD, `za` ZAR, `br` BRL, and `mx` MXN. India (`in`, INR) remains on Jooble in `auto` mode. Other country codes are rejected before an API call.
 
 | Setting | Purpose |
 |---|---|
@@ -133,7 +135,7 @@ The report includes a short summary, four to six supported observations, confide
 | Counts and relevance | Raw fetched counts include page overlap. Unique rows use source-prefixed posting IDs and conservative fuzzy duplicate checks within known employer/location groups. Relevance requires title matching and a successful analysis. |
 | Listed pay | Only clearly disclosed pay contributes; predicted or missing salary is excluded. Salary periods are normalized to annual equivalents using 2,080 hours, 260 workdays, or 12 months. Unsupported periods, incompatible currencies, and implausible values are excluded. |
 | Salary band | Uses annualized, comparable listed salaries. With at least four usable salaries and a positive interquartile range, values beyond 1.5 x IQR are omitted. Quartiles use linear interpolation. |
-| Currency | A saved preference can select INR, USD, GBP, or EUR for reports. Conversions use fixed illustrative rates in `talent_scout/config.py`, not live foreign-exchange rates. |
+| Currency | A saved preference can select INR, USD, GBP, or EUR for reports. Conversions use fixed illustrative rates in `talent_scout/config.py`, not live foreign-exchange rates. Other currencies are reported natively when no conversion rate is configured. |
 | Skills | Explicit skills from analyzed titles/snippets are canonicalized and counted once per relevant posting. Shares use all relevant postings as the denominator. The appendix lists up to 15 skills. |
 | Recency and employers | Recency uses source dates among relevant postings. Employer concentration uses all relevant postings in its denominator; anonymous employers remain in the denominator. |
 | Confidence | A reporting heuristic uses sample size, evidence coverage, and thin-data status. Low: fewer than 10 supporting rows or less than 30% coverage. High: at least 30 rows, at least 60% coverage, and non-thin data. Thin data caps confidence at Medium. |
@@ -160,12 +162,12 @@ Temporary model quota failures receive a bounded retry. Schema or domain validat
 
 ## Known limitations
 
-- **India only:** only an India market and India-scoped Jooble credential are supported. Unsupported countries do not trigger a jobs search.
+- **Country coverage:** India uses the India-scoped Jooble key; international searches are limited to the configured Adzuna market codes listed above. Unsupported countries do not trigger a jobs search, and Adzuna credentials are required for international searches.
 - **Text only:** there is no JD PDF upload, OCR, or document extraction path. Long web requests are capped at 20,000 characters.
 - **Advertised demand only:** job-board listings are a sample of advertised employer demand, not the full labor market, candidate supply, or hiring time.
 - **Snippet-based extraction:** salary, skills, seniority, and work mode can be missed when relevant details are absent from the provider snippet or lie beyond the configured snippet limit.
 - **Search and dedupe heuristics:** title-token relevance can exclude unusual titles. Fuzzy duplicate checks can miss duplicates or merge near-identical postings from the same employer and location.
-- **Sparse salary disclosure:** many postings omit pay; bands can be based on few or zero comparable salaries. Reported annualization and fixed currency rates are assumptions, not employer-confirmed total compensation or current FX quotes.
+- **Sparse salary disclosure:** many postings omit pay; bands can be based on few or zero comparable salaries. Reported annualization and fixed currency rates are assumptions, not employer-confirmed total compensation or current FX quotes. The fixed conversion table does not cover every Adzuna market currency, so some preferred-currency requests fall back to native currency.
 - **Cache freshness:** LLM and posting-analysis caches never expire automatically. Job-page cache data can also be old in offline mode. Disable caches or clear the relevant SQLite files when fresh evidence is required.
 - **Hosted persistence:** Vercel's local filesystem is ephemeral. Durable user preferences and graph pauses require PostgreSQL. SQLite caches configured under `/tmp` may be instance-local and disappear when the instance is recycled.
 - **Model/provider availability:** quotas, model names, output formats, and provider service behavior can change. Provider fallback helps with some failures but does not guarantee every run succeeds.

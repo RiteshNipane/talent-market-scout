@@ -186,20 +186,56 @@ def test_india_routes_to_jooble_india_key_and_endpoint(
     assert artifact["log"]["source"] == "jooble"
 
 
-@pytest.mark.parametrize("country", ["us", "gb"])
-def test_non_india_country_is_rejected_without_network(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, country: str
+@pytest.mark.parametrize(
+    ("selection", "country", "location", "endpoint"),
+    [
+        ("auto", "us", "Austin", "/us/search/1"),
+        ("auto", "gb", "London", "/gb/search/1"),
+        ("jooble", "us", "Austin", "/us/search/1"),
+    ],
+)
+def test_non_india_market_routes_directly_to_adzuna(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    selection: str,
+    country: str,
+    location: str,
+    endpoint: str,
 ) -> None:
-    """Reject non-India countries cleanly before calling any job source."""
-    monkeypatch.setenv("JOBS_SOURCE", "auto")
+    """Use Adzuna's country-specific endpoint outside Jooble's India market."""
+    monkeypatch.setenv("JOBS_SOURCE", selection)
+    requests = []
+
+    def get(url: str, **kwargs: object) -> FakeResponse:
+        requests.append((url, kwargs))
+        return FakeResponse(200, {"results": []})
+
+    tool = make_search_tool(
+        tmp_path,
+        get=get,
+        post=unexpected_network,
+        credentials={"app_id": "fixture", "app_key": "fixture"},
+        reserve=lambda _: None,
+    )
+    _, artifact = invoke_search(tool, country, location)
+
+    assert len(requests) == 1
+    assert endpoint in requests[0][0]
+    assert requests[0][1]["params"]["where"] == location
+    assert artifact["rows"] == []
+    assert artifact["log"]["source"] == "adzuna"
+
+
+def test_unknown_country_is_rejected_without_network(tmp_path: Path) -> None:
+    """Reject country codes without a configured Adzuna market before HTTP."""
     tool = make_search_tool(
         tmp_path,
         get=unexpected_network,
         post=unexpected_network,
-        credentials={"JOOBLE_INDIA_API_KEY": "india-secret", "app_id": "a", "app_key": "b"},
+        credentials={"app_id": "fixture", "app_key": "fixture"},
         reserve=lambda _: None,
     )
-    _, artifact = invoke_search(tool, country, "Austin")
+    _, artifact = invoke_search(tool, "zz", "Atlantis")
     assert artifact["rows"] == []
     assert "supported country" in artifact["log"]["error"]
 

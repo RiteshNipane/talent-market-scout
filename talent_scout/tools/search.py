@@ -165,7 +165,7 @@ def search_with_routing(
     offline: bool,
     reserve: Callable[[Path], None],
 ) -> list[dict]:
-    """Route India searches to Jooble first and keep Adzuna India as a usable backup."""
+    """Use Jooble for India and Adzuna directly for other configured markets."""
     country = plan["country"].casefold()
     if selection == "adzuna" or country not in JOOBLE_MARKETS:
         if selection == "jooble" and country not in JOOBLE_MARKETS:

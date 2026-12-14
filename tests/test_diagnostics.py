@@ -345,8 +345,8 @@ def test_per_run_live_call_cap_is_enforced_per_source(
     assert remaining_evaluation_calls(tmp_path) == before
 
 
-def test_non_india_request_clarifies_and_skips_search_if_unresolved(tmp_path: Path) -> None:
-    """Non-India requests prompt for an Indian city and skip fetching if unresolved."""
+def test_unsupported_market_clarifies_and_skips_search_if_unresolved(tmp_path: Path) -> None:
+    """Unknown markets prompt for a supported country and skip fetching if unresolved."""
 
     class NonIndia(FixtureModel):
         def with_structured_output(self, schema: type) -> RunnableLambda:
@@ -355,7 +355,7 @@ def test_non_india_request_clarifies_and_skips_search_if_unresolved(tmp_path: Pa
                     lambda _: ParsedRequest(
                         role="Software Engineer",
                         location="Austin",
-                        country="us",
+                        country="zz",
                         location_scope="city",
                     )
                 )
@@ -371,7 +371,7 @@ def test_non_india_request_clarifies_and_skips_search_if_unresolved(tmp_path: Pa
     config = {"configurable": {"thread_id": "non-india"}, "recursion_limit": 150}
     paused = graph.invoke({"raw_request": "Software Engineer in Austin, Texas"}, config)
     assert paused["__interrupt__"]
-    assert "India only" in paused["__interrupt__"][0].value["questions"][0]
+    assert "supported country" in paused["__interrupt__"][0].value["questions"][0]
     done = graph.invoke(Command(resume=["idk"]), config)
     assert not done["fetch_log"]
     assert done["errors"]

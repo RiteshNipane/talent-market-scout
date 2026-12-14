@@ -3,9 +3,28 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 
-COUNTRY_CURRENCY = {
-    "in": "INR",
+# Jooble is India-only; other configured markets route through Adzuna's country path.
+ADZUNA_COUNTRY_CURRENCY = {
+    "us": "USD",
+    "gb": "GBP",
+    "au": "AUD",
+    "ca": "CAD",
+    "de": "EUR",
+    "fr": "EUR",
+    "nl": "EUR",
+    "be": "EUR",
+    "at": "EUR",
+    "ch": "CHF",
+    "it": "EUR",
+    "es": "EUR",
+    "pl": "PLN",
+    "sg": "SGD",
+    "nz": "NZD",
+    "za": "ZAR",
+    "br": "BRL",
+    "mx": "MXN",
 }
+COUNTRY_CURRENCY = {"in": "INR", **ADZUNA_COUNTRY_CURRENCY}
 # More than two follow-ups is disruptive during an interactive interview.
 MAX_QUESTIONS = 2
 # Limit the model's page requests per widening.
