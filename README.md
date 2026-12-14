@@ -1,5 +1,7 @@
 # Talent Market Scout
 
+**Live app:** [Talent Market Scout](https://talent-market-scout.vercel.app)
+
 ![Talent Market Scout LangGraph state graph](docs/stategraph.png)
 
 Talent Market Scout turns a hiring request into an evidence-backed view of advertised job demand. It clarifies the role and geography, proposes a bounded search plan, waits for approval in interactive UIs, fetches and deduplicates job postings, analyzes evidence in parallel, computes market statistics in Python, and produces a report with traceable posting IDs.
