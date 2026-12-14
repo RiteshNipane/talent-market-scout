@@ -1,3 +1,5 @@
+https://github.com/user-attachments/assets/f3fd6ee6-8612-42f6-8ba4-ec9f7efde482
+
 # Talent Market Scout
 
 **Live app:** [Talent Market Scout](https://talent-market-scout-iota.vercel.app/)
