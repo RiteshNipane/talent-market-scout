@@ -42,6 +42,28 @@ def test_pause_resume(tmp_path: Path, answer: str, expected: int) -> None:
         assert any("Unresolved" in note for note in state["run_notes"])
 
 
+def test_server_guards_recheck_browser_intake_before_search(tmp_path: Path) -> None:
+    """A browser result cannot skip required role and India-city clarification."""
+    graph = build_graph(model=FixtureModel(), search=fixture_tool(tmp_path))
+    paused = graph.invoke(
+        {
+            "local_intake": {
+                "role": "Engineer",
+                "location": "India",
+                "country": "in",
+                "location_scope": "country",
+                "ambiguities": [],
+            }
+        },
+        {"configurable": {"thread_id": "browser-guard"}},
+    )
+
+    pause = paused["__interrupt__"][0].value
+    assert pause["kind"] == "clarification"
+    assert len(pause["questions"]) == 2
+    assert not paused["fetch_log"]
+
+
 @pytest.mark.parametrize("status", [429, 503, "timeout"])
 def test_source_failure_is_data(tmp_path: Path, status: int | str) -> None:
     """Keep HTTP failures in the audit trail without exposing query credentials."""

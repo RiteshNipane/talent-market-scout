@@ -3,7 +3,6 @@
 import hmac
 import json
 import os
-from io import BytesIO
 from collections.abc import Iterator
 from functools import lru_cache
 from pathlib import Path
@@ -12,16 +11,15 @@ from threading import Thread
 from typing import Any
 from uuid import uuid4
 
-from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi import Depends, FastAPI, HTTPException
 from fastapi.responses import StreamingResponse
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
 from fastapi.staticfiles import StaticFiles
 from langgraph.graph.state import CompiledStateGraph
 from langgraph.types import Command
-from pypdf import PdfReader
 from pydantic import BaseModel, Field, model_validator
 
-from talent_scout.config import CONCURRENCY, missing_keys
+from talent_scout.config import CONCURRENCY, browser_intake_enabled, missing_keys
 from talent_scout.graph import build_graph
 from talent_scout.schemas import ParsedRequest, SearchPlan
 
@@ -41,8 +39,6 @@ STEP_LABELS = {
     "write_brief": "Writing the brief",
 }
 MAX_REQUEST_CHARS = 20_000
-MAX_PDF_BYTES = 4 * 1024 * 1024
-MAX_PDF_PAGES = 30
 KEEPALIVE_SECONDS = 12
 
 
@@ -189,74 +185,24 @@ def check_auth(owner: str = Depends(user_id)) -> dict[str, bool]:
     return {"authenticated": bool(owner)}
 
 
-def extract_pdf_text(content: bytes) -> str:
-    """Extract bounded, selectable PDF text without persisting the uploaded file."""
-    if len(content) > MAX_PDF_BYTES:
-        raise HTTPException(413, "PDF is too large. The upload limit is 4 MB.")
-    if not content.startswith(b"%PDF-"):
-        raise HTTPException(415, "Choose a valid PDF file.")
-    try:
-        reader = PdfReader(BytesIO(content), strict=False)
-        if reader.is_encrypted:
-            raise HTTPException(422, "This PDF is password-protected. Unlock it before uploading.")
-        if len(reader.pages) > MAX_PDF_PAGES:
-            raise HTTPException(413, "This PDF has more than 30 pages. Upload a shorter job brief.")
-        extracted_pages = []
-        extracted_length = 0
-        for page in reader.pages:
-            page_text = (page.extract_text() or "").strip()
-            if page_text:
-                extracted_length += len(page_text)
-                if extracted_length > MAX_REQUEST_CHARS:
-                    raise HTTPException(
-                        413,
-                        "Extracted text exceeds 20,000 characters. Upload a shorter brief.",
-                    )
-                extracted_pages.append(page_text)
-        text = "\n\n".join(extracted_pages)
-    except HTTPException:
-        raise
-    except Exception:
-        raise HTTPException(
-            422, "This PDF could not be read. Try saving it as a standard PDF."
-        ) from None
-    if not text:
-        raise HTTPException(
-            422,
-            "No selectable text was found. This may be a scanned PDF; paste its text instead.",
-        )
-    if len(text) > MAX_REQUEST_CHARS:
-        raise HTTPException(
-            413, "Extracted text exceeds 20,000 characters. Upload a shorter brief."
-        )
-    return text
-
-
-@app.post("/api/extract")
-async def extract_pdf(request: Request, _owner: str = Depends(user_id)) -> dict[str, str]:
-    """Return text for user review before any job details are sent to a model."""
-    content_type = request.headers.get("content-type", "").split(";", maxsplit=1)[0]
-    if content_type.strip().lower() != "application/pdf":
-        raise HTTPException(415, "Upload the job description as a PDF file.")
-    try:
-        content_length = int(request.headers.get("content-length", "0"))
-    except ValueError:
-        raise HTTPException(400, "The upload size could not be read.") from None
-    if content_length > MAX_PDF_BYTES:
-        raise HTTPException(413, "PDF is too large. The upload limit is 4 MB.")
-    return {"text": extract_pdf_text(await request.body())}
+@app.get("/api/config")
+def public_config(owner: str = Depends(user_id)) -> dict[str, bool]:
+    """Expose the non-secret intake switch after the UI has authenticated."""
+    return {"browser_intake": browser_intake_enabled()}
 
 
 @app.post("/api/runs")
 def start_run(payload: StartRequest, owner: str = Depends(user_id)) -> StreamingResponse:
     """Start a run and stream visible progress to the minimal web UI."""
+    if payload.local_intake is not None and not browser_intake_enabled():
+        raise HTTPException(400, "Browser intake is disabled; send the plain-text request instead.")
     try:
         graph()
     except (RuntimeError, ValueError) as exc:
         raise HTTPException(503, str(exc)) from None
     thread_id = uuid4().hex
     command = {
-        # Browser intake keeps the original prompt on-device and submits only parsed fields.
+        # Server intake is the default; browser mode sends parsed scope only when enabled.
         "raw_request": payload.request or "",
         "require_plan_approval": True,
         "user_id": owner,
@@ -293,6 +239,10 @@ def resume_run(
         if payload.answers is not None and len(payload.answers) != len(pause["questions"]):
             raise HTTPException(422, "Answer each clarification question.")
         if payload.local_intake:
+            if not browser_intake_enabled():
+                raise HTTPException(
+                    400, "Browser intake is disabled; submit the answer for server intake."
+                )
             scope = payload.local_intake
             resume = [local_answer_summary(question, scope) for question in pause["questions"]]
         else:
@@ -312,6 +262,9 @@ def resume_run(
         if pause["kind"] != "clarification":
             raise HTTPException(422, "Local intake is only accepted with clarification answers.")
         update = {"local_intake": payload.local_intake.model_dump()}
+    elif pause["kind"] == "clarification":
+        # A failed browser refinement must return the next turn to the hosted parser.
+        update = {"local_intake": None}
     return StreamingResponse(
         stream_run(Command(resume=resume, update=update), thread_id, owner),
         media_type="text/event-stream",

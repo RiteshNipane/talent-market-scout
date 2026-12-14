@@ -95,6 +95,12 @@ def offline_enabled() -> bool:
     return os.getenv("OFFLINE") == "1"
 
 
+def browser_intake_enabled() -> bool:
+    """Keep WebLLM opt-in because browser GPU support varies by device."""
+    load_dotenv(ROOT / ".env")
+    return os.getenv("BROWSER_INTAKE", "0") == "1"
+
+
 def missing_keys() -> list[str]:
     """Identify missing inputs without reading secret values into a run log."""
     if offline_enabled():

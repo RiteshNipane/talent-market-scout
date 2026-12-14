@@ -33,6 +33,17 @@ def test_auth_check_reports_unconfigured_hosted_password(monkeypatch) -> None:
     assert response.json() == {"detail": "Hosted access password is not configured."}
 
 
+def test_config_exposes_browser_intake_only_after_authentication(monkeypatch) -> None:
+    monkeypatch.setenv("SCOUT_UI_PASSWORD", "safe-test-password")
+    monkeypatch.setenv("BROWSER_INTAKE", "1")
+
+    assert client().get("/api/config").status_code == 401
+    response = client().get("/api/config", auth=("scout", "safe-test-password"))
+
+    assert response.status_code == 200
+    assert response.json() == {"browser_intake": True}
+
+
 def test_start_requires_authentication_before_building_graph(monkeypatch) -> None:
     monkeypatch.setenv("SCOUT_UI_PASSWORD", "safe-test-password")
 

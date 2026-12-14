@@ -34,7 +34,7 @@ def correct_location_and_title(request: ParsedRequest, state: dict) -> None:
     """Keep a generic literal input and map Indian cities/regions when a provider guesses."""
     # On the first turn, a generic literal request cannot be made specific by a model guess.
     if not state["qa_pairs"]:
-        raw = state["raw_request"].strip()
+        raw = state.get("raw_request", "").strip()
         match = re.fullmatch(
             r"(engineer|manager|developer|analyst|scientist)(?:\s*(?:,|\bin\b)\s*(.+))?", raw, re.I
         )
@@ -73,7 +73,7 @@ def questions_for(request: ParsedRequest) -> list[str]:
 
 
 def parse_scope(state: dict, model: Runnable) -> tuple[ParsedRequest, list[dict], list[str]]:
-    """Use a browser parse when provided; otherwise keep the existing model path."""
+    """Use a browser parse only when supplied; otherwise call the server model."""
     receipts = []
     errors = []
     if state.get("local_intake"):
@@ -87,7 +87,11 @@ def parse_scope(state: dict, model: Runnable) -> tuple[ParsedRequest, list[dict]
             "another country, keep its two-letter code so validation can ask or reject). "
             "Flag missing or broad role and location. Optional fields never require clarification. "
             "Respect explicit region-wide and remote requests.",
-            {"request": state["raw_request"], "answers": state["qa_pairs"]},
+            {
+                "request": state.get("raw_request", ""),
+                "current_scope": state.get("parsed_request", {}),
+                "answers": state.get("qa_pairs", []),
+            },
         )
         receipts.append(receipt)
     except Exception as exc:

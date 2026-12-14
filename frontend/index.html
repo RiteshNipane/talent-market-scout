@@ -313,56 +313,6 @@
       margin-top: 16px;
     }
 
-    .upload-row {
-      display: grid;
-      grid-template-columns: minmax(0, 1fr) auto;
-      align-items: center;
-      gap: 8px 10px;
-      margin-top: 14px;
-    }
-
-    .upload-row label {
-      grid-column: 1 / -1;
-      margin: 0;
-      color: var(--muted);
-      font-size: .8rem;
-    }
-
-    #jd-pdf {
-      min-width: 0;
-      height: 44px;
-      padding: 6px;
-      font-size: .78rem;
-    }
-
-    #jd-pdf::file-selector-button {
-      margin-right: 9px;
-      border: 1px solid var(--border-strong);
-      border-radius: 6px;
-      padding: 6px 9px;
-      background: var(--surface-soft);
-      color: var(--text);
-      font: inherit;
-      cursor: pointer;
-    }
-
-    .secondary-action {
-      border: 1px solid var(--border-strong);
-      background: var(--surface-raised);
-      color: #c5d7cb;
-    }
-
-    .secondary-action:hover:not(:disabled) {
-      border-color: #64836f;
-      background: var(--surface-soft);
-    }
-
-    #extract-pdf {
-      height: 44px;
-      padding: 9px 12px;
-      white-space: nowrap;
-    }
-
     .content-column {
       height: 100%;
       min-height: 0;
@@ -384,13 +334,6 @@
     #request {
       height: clamp(90px, 22vh, 240px);
       min-height: 90px;
-    }
-
-    #pdf-status {
-      min-height: 1.3em;
-      margin: 7px 0 0;
-      color: var(--subtle);
-      font-size: .82rem;
     }
 
     #status {
@@ -717,9 +660,6 @@
     }
 
     @media (max-width: 400px) {
-      .upload-row {
-        grid-template-columns: 1fr;
-      }
     }
 
     @media (prefers-reduced-motion: reduce) {
@@ -773,21 +713,11 @@
             </div>
             <span class="step-tag">01 / 03</span>
           </div>
-          <label for="request">Hiring request or job description</label>
-          <p id="request-help" class="field-help">Enter a role and location, or add a PDF. Extracted text appears here
-            for review before the search starts.</p>
+          <label for="request">Hiring request</label>
+          <p id="request-help" class="field-help">Describe the role and location in plain text.</p>
           <textarea id="request" maxlength="20000" aria-describedby="request-help"
             placeholder="Data analyst in Mumbai, India"></textarea>
-          <p class="local-note">Intake and clarification run on this device with WebGPU. The first use downloads and
-            caches the model. Your prompt and answers are not sent to an LLM API; only parsed scope reaches this app.
-            PDFs are uploaded here for text extraction. Later planning and report steps still use configured hosted
-            models.</p>
-          <div class="upload-row">
-            <label for="jd-pdf">Job description PDF (4 MB max)</label>
-            <input id="jd-pdf" type="file" accept="application/pdf,.pdf" />
-            <button id="extract-pdf" class="secondary-action" type="button">Extract PDF text</button>
-          </div>
-          <p id="pdf-status" role="status" aria-live="polite"></p>
+          <p id="intake-notice" class="local-note" role="status" aria-live="polite" hidden></p>
           <div class="action-row">
             <button id="start">Build search plan</button>
             <div id="status" role="status" aria-live="polite">
@@ -817,9 +747,9 @@
       </section>
     </div>
   </main>
-  <script type="module" src="/assets/local-intake.js"></script>
   <script>
     let password = "";
+      let browserIntakeEnabled = false;
     let threadId = sessionStorage.getItem("scout_thread_id") || "";
     let runActive = false;
     const $ = (id) => document.getElementById(id);
@@ -829,6 +759,12 @@
       const binary = Array.from(bytes, (byte) => String.fromCharCode(byte)).join("");
       return { Authorization: `Basic ${btoa(binary)}` };
     };
+
+      function showIntakeNotice(message) {
+        const notice = $("intake-notice");
+        notice.textContent = message;
+        notice.hidden = !message;
+      }
 
     function setLoading(active, message) {
       $("brand-mark").classList.toggle("is-loading", active);
@@ -1035,20 +971,25 @@
         submit.textContent = "Continue";
         submit.onclick = async () => {
           submit.disabled = true;
-          setLoading(true, "Resolving the clarification locally...");
-          try {
-            if (!window.ScoutLocalIntake) throw new Error("The local intake module is still loading. Refresh and try again.");
             const answers = fields.map((field) => field.value);
-            const localIntake = await window.ScoutLocalIntake.refineRequest(
-              pause.parsed_request, pause.questions, answers,
-              (message) => setLoading(true, message),
-            );
-            await resume({ local_intake: localIntake });
-          } catch (error) {
-            setLoading(false, String(error?.message || "Local clarification could not be completed."));
-            $("progress").className = "error";
-            submit.disabled = false;
+            if (!browserIntakeEnabled) {
+              await resume({ answers });
+              return;
           }
+            setLoading(true, "Resolving the clarification locally...");
+            try {
+              const local = await import("/assets/local-intake.js");
+              const localIntake = await local.refineRequest(
+                pause.parsed_request,
+                pause.questions,
+                answers,
+                (message) => setLoading(true, message),
+              );
+              await resume({ local_intake: localIntake });
+            } catch {
+              showIntakeNotice("Browser intake failed. Continuing with server-side intake; your clarification will be sent to the configured model provider.");
+              await resume({ answers });
+            }
         };
       } else {
         title.textContent = "Review the search plan";
@@ -1214,55 +1155,16 @@
       }
     }
 
-    $("jd-pdf").onchange = () => { $("pdf-status").textContent = ""; };
-
-    $("extract-pdf").onclick = async () => {
-      const file = $("jd-pdf").files[0];
-      if (!file) {
-        $("pdf-status").textContent = "Choose a job description PDF first.";
-        return;
-      }
-      if (file.size > 4 * 1024 * 1024) {
-        $("pdf-status").textContent = "PDF is too large. The upload limit is 4 MB.";
-        return;
-      }
-      const button = $("extract-pdf");
-      button.disabled = true;
-      $("pdf-status").textContent = "";
-      $("progress").className = "";
-      setLoading(true, "Extracting text from the PDF...");
-      try {
-        const response = await fetch("/api/extract", {
-          method: "POST",
-          headers: { ...authHeaders(), "Content-Type": "application/pdf" },
-          body: file,
-        });
-        const data = await response.json().catch(() => ({}));
-        if (!response.ok) throw new Error(data.detail || "The PDF could not be read.");
-        const existing = $("request").value.trim();
-        const extracted = data.text.trim();
-        const combined = existing
-          ? `${existing}\n\nJob description from PDF:\n${extracted}`
-          : extracted;
-        if (combined.length > 20000) {
-          throw new Error("Combined request is too long. Shorten the text before using this PDF.");
-        }
-        $("request").value = combined;
-        $("pdf-status").textContent = `Extracted ${extracted.length.toLocaleString()} characters from ${file.name}. Review the role and location before continuing.`;
-        setLoading(false, "PDF text is ready to review.");
-      } catch (error) {
-        $("pdf-status").textContent = String(error?.message || "The PDF could not be read.");
-        setLoading(false, "PDF extraction could not be completed.");
-        $("progress").className = "error";
-      } finally {
-        button.disabled = false;
-      }
-    };
-
     $("unlock").onclick = async () => {
       password = $("password").value;
       const response = await fetch("/api/auth/check", { headers: authHeaders() });
       if (response.ok) {
+        const configResponse = await fetch("/api/config", { headers: authHeaders() });
+        const config = configResponse.ok ? await configResponse.json() : {};
+        browserIntakeEnabled = config.browser_intake === true;
+        showIntakeNotice(browserIntakeEnabled
+          ? "Browser intake is enabled. Its first use downloads the model; if local inference fails, the request falls back to server intake."
+          : "");
         $("access").hidden = true;
         $("workspace").hidden = false;
         $("access-error").textContent = "";
@@ -1297,17 +1199,25 @@
       $("report").textContent = "";
       threadId = "";
       sessionStorage.removeItem("scout_thread_id");
-      setLoading(true, "Loading the local intake model...");
       try {
-        if (!window.ScoutLocalIntake) throw new Error("The local intake module is still loading. Refresh and try again.");
-        const localIntake = await window.ScoutLocalIntake.parseRequest(
-          request,
-          (message) => setLoading(true, message),
-        );
-        setLoading(true, "Sending the parsed scope to the search workflow...");
+        let payload = { request };
+        if (browserIntakeEnabled) {
+          setLoading(true, "Loading the browser intake model...");
+          try {
+            const local = await import("/assets/local-intake.js");
+            const localIntake = await local.parseRequest(
+              request,
+              (message) => setLoading(true, message),
+            );
+            payload = { local_intake: localIntake };
+          } catch {
+            showIntakeNotice("Browser intake failed. Continuing with server-side intake using the configured model provider.");
+          }
+        }
+        setLoading(true, "Sending the request to the search workflow...");
         const response = await fetch("/api/runs", {
           method: "POST", headers: { ...authHeaders(), "Content-Type": "application/json" },
-          body: JSON.stringify({ local_intake: localIntake }),
+          body: JSON.stringify(payload),
         });
         await consume(response);
       } catch (error) {
