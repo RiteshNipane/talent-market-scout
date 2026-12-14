@@ -1,5 +1,7 @@
 # Talent Market Scout
 
+![Talent Market Scout LangGraph state graph](docs/stategraph.png)
+
 Talent Market Scout turns a role and location into an evidence-backed hiring brief. A typed LangGraph workflow clarifies the request, proposes a bounded search plan, fetches postings, deduplicates them, analyzes snippets, computes market numbers in Python, and writes a report. Each reported insight links back to posting IDs.
 
 ## Five-command setup
@@ -36,6 +38,21 @@ LangGraph Store keeps a user's report-currency preference across separate runs. 
 ### Vercel web app
 
 The separate `api/main.py` FastAPI entrypoint serves the minimal browser UI in `frontend/`; the Streamlit app remains available for local use. The web UI streams graph progress, resumes clarification and plan approval, and restores a saved pause or report after a page refresh. Configure `SCOUT_UI_PASSWORD`, `SCOUT_STORE_DSN`, `SCOUT_HOSTED=1`, and at least one supported model key and jobs-source key in the new Vercel project's environment settings. Never deploy `.env`; the Vercel ignore files exclude local environment files. Its serverless filesystem is ephemeral, so hosted cache files use `/tmp`; LangGraph preferences and pause checkpoints require PostgreSQL.
+
+#### Browser-local intake
+
+The web form uses WebLLM with the Qwen3 1.7B quantized model to extract role, location and ambiguity fields inside a WebGPU worker in the browser. First use downloads model assets from their public artifact host and caches them in that browser. The prompt and clarification answers stay in the browser; `/api/runs` receives the structured intake, and clarification resumes store only a summary of the locally resolved field. The intake node skips its server-side model call when a local result is present.
+
+Local inference covers intake and clarification. Search planning, posting analysis and brief writing still use the configured hosted model providers, and job search still contacts the configured jobs source. PDF files are uploaded to the app's text extraction endpoint before their extracted text is parsed locally; the endpoint does not persist the PDF. WebLLM requires a WebGPU-capable browser on HTTPS (or localhost) and enough GPU memory. If WebGPU is unavailable or the model cannot load, the app shows an error and does not silently send the prompt to a cloud model.
+
+Build the static browser worker bundle before deploying or serving the hosted UI:
+
+```powershell
+npm ci
+npm run build:local-intake
+```
+
+The bundle is written to `frontend/assets/` and served with the rest of the frontend.
 
 ## Graph and state
 

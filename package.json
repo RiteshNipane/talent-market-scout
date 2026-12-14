@@ -1,0 +1,15 @@
+{
+  "name": "talent-market-scout-browser-intake",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "build:local-intake": "vite build"
+  },
+  "dependencies": {
+    "@mlc-ai/web-llm": "0.2.89"
+  },
+  "devDependencies": {
+    "vite": "6.4.1"
+  }
+}

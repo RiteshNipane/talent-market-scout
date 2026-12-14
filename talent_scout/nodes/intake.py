@@ -73,9 +73,11 @@ def questions_for(request: ParsedRequest) -> list[str]:
 
 
 def parse_scope(state: dict, model: Runnable) -> tuple[ParsedRequest, list[dict], list[str]]:
-    """Keep a previous parse available if the next provider call fails."""
+    """Use a browser parse when provided; otherwise keep the existing model path."""
     receipts = []
     errors = []
+    if state.get("local_intake"):
+        return ParsedRequest.model_validate(state["local_intake"]), receipts, errors
     try:
         request, receipt = structured(
             model,

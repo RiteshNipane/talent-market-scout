@@ -6,7 +6,14 @@ def clarify(state: dict) -> dict:
     # LangGraph replays this node on resume. Only build immutable payloads before the pause.
     questions = state["questions"]
     number = state.get("clarification_rounds", 0) + 1
-    replies = interrupt({"kind": "clarification", "questions": questions, "round": number})
+    replies = interrupt(
+        {
+            "kind": "clarification",
+            "questions": questions,
+            "round": number,
+            "parsed_request": state["parsed_request"],
+        }
+    )
     if isinstance(replies, str):
         replies = [replies]
     if not isinstance(replies, list):

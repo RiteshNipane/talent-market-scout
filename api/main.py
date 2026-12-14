@@ -19,11 +19,11 @@ from fastapi.staticfiles import StaticFiles
 from langgraph.graph.state import CompiledStateGraph
 from langgraph.types import Command
 from pypdf import PdfReader
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 from talent_scout.config import CONCURRENCY, missing_keys
 from talent_scout.graph import build_graph
-from talent_scout.schemas import SearchPlan
+from talent_scout.schemas import ParsedRequest, SearchPlan
 
 app = FastAPI(title="Talent Market Scout API", docs_url=None, redoc_url=None)
 basic_auth = HTTPBasic()
@@ -47,12 +47,20 @@ KEEPALIVE_SECONDS = 12
 
 
 class StartRequest(BaseModel):
-    request: str = Field(min_length=5, max_length=MAX_REQUEST_CHARS)
+    request: str | None = Field(default=None, min_length=5, max_length=MAX_REQUEST_CHARS)
+    local_intake: ParsedRequest | None = None
+
+    @model_validator(mode="after")
+    def validate_input(self) -> "StartRequest":
+        if (self.request is None) == (self.local_intake is None):
+            raise ValueError("Provide either request text or a local intake result.")
+        return self
 
 
 class ResumeRequest(BaseModel):
     answers: list[str] | None = None
     edits: dict[str, Any] | None = None
+    local_intake: ParsedRequest | None = None
 
 
 @lru_cache(maxsize=1)
@@ -94,10 +102,14 @@ def public_state(thread_id: str, owner: str) -> dict[str, Any]:
     if not state or state.get("user_id") != owner:
         raise HTTPException(404, "Run not found.")
     if snapshot.interrupts:
+        pause = snapshot.interrupts[0].value
+        if pause.get("kind") == "clarification":
+            # Older saved pauses predate browser-local intake and need this context on restore.
+            pause = {**pause, "parsed_request": state.get("parsed_request", {})}
         return {
             "status": "paused",
             "thread_id": thread_id,
-            "pause": snapshot.interrupts[0].value,
+            "pause": pause,
         }
     if "brief" in state:
         return {
@@ -244,10 +256,13 @@ def start_run(payload: StartRequest, owner: str = Depends(user_id)) -> Streaming
         raise HTTPException(503, str(exc)) from None
     thread_id = uuid4().hex
     command = {
-        "raw_request": payload.request,
+        # Browser intake keeps the original prompt on-device and submits only parsed fields.
+        "raw_request": payload.request or "",
         "require_plan_approval": True,
         "user_id": owner,
     }
+    if payload.local_intake:
+        command["local_intake"] = payload.local_intake.model_dump()
     return StreamingResponse(
         stream_run(command, thread_id, owner),
         media_type="text/event-stream",
@@ -271,11 +286,17 @@ def resume_run(
         raise HTTPException(409, "This run is not waiting for an answer.")
     pause = state["pause"]
     if pause["kind"] == "clarification":
-        if payload.answers is None or payload.edits is not None:
+        if (payload.answers is None and payload.local_intake is None) or payload.edits is not None:
             raise HTTPException(422, "Provide clarification answers.")
-        if len(payload.answers) != len(pause["questions"]):
+        if payload.local_intake is not None and payload.answers is not None:
+            raise HTTPException(422, "Send either local intake or raw answers, not both.")
+        if payload.answers is not None and len(payload.answers) != len(pause["questions"]):
             raise HTTPException(422, "Answer each clarification question.")
-        resume = payload.answers
+        if payload.local_intake:
+            scope = payload.local_intake
+            resume = [local_answer_summary(question, scope) for question in pause["questions"]]
+        else:
+            resume = payload.answers
     else:
         if payload.edits is None or payload.answers is not None:
             raise HTTPException(422, "Provide search plan edits.")
@@ -286,14 +307,35 @@ def resume_run(
         except Exception:
             raise HTTPException(422, "The edited search plan is invalid.") from None
         resume = payload.edits
+    update = None
+    if payload.local_intake:
+        if pause["kind"] != "clarification":
+            raise HTTPException(422, "Local intake is only accepted with clarification answers.")
+        update = {"local_intake": payload.local_intake.model_dump()}
     return StreamingResponse(
-        stream_run(Command(resume=resume), thread_id, owner),
+        stream_run(Command(resume=resume, update=update), thread_id, owner),
         media_type="text/event-stream",
         headers={
             "Cache-Control": "no-cache, no-transform",
             "X-Accel-Buffering": "no",
             "X-Run-Id": thread_id,
         },
+    )
+
+
+def local_answer_summary(question: str, scope: ParsedRequest) -> str:
+    """Persist only the resolved field when answers were interpreted in the browser."""
+    text = question.casefold()
+    if "role" in text or "specialism" in text:
+        return f"Resolved locally: role is {scope.role or 'unspecified'}."
+    location_words = ("city", "location", "country", "region", "focus")
+    if any(word in text for word in location_words):
+        location = scope.location or "unspecified"
+        country = scope.country or "country unknown"
+        return f"Resolved locally: location is {location} ({country})."
+    return (
+        f"Resolved locally: {scope.role or 'role unspecified'} in "
+        f"{scope.location or 'location unspecified'} ({scope.country or 'country unknown'})."
     )
 
 

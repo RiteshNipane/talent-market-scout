@@ -8,7 +8,7 @@
     <style>
       :root {
         color-scheme: dark;
-        --page: #0f1512;
+        --page: #050505;
         --surface: #161e19;
         --surface-raised: #1c2620;
         --surface-soft: #222d26;
@@ -28,10 +28,11 @@
         text-rendering: optimizeLegibility;
       }
       * { box-sizing: border-box; }
+      html, body { height: 100%; overflow: hidden; }
       body { margin: 0; }
-      main { width: min(1240px, calc(100% - 48px)); margin: 0 auto; padding: 30px 0 64px; }
-      .topbar { display: flex; justify-content: space-between; align-items: center; margin-bottom: 54px; }
-      .app-layout { display: grid; grid-template-columns: minmax(300px, 360px) minmax(0, 1fr); align-items: start; gap: clamp(30px, 5vw, 64px); }
+      main { display: flex; flex-direction: column; width: min(1240px, calc(100% - 48px)); height: 100dvh; min-height: 0; margin: 0 auto; padding: 24px 0; }
+      .topbar { display: flex; flex: 0 0 auto; justify-content: space-between; align-items: center; margin-bottom: 26px; }
+      .app-layout { display: grid; flex: 1 1 auto; grid-template-columns: minmax(300px, 360px) minmax(0, 1fr); align-items: stretch; gap: clamp(30px, 5vw, 64px); min-height: 0; }
       .left-rail, .content-column { min-width: 0; }
       .brand { display: flex; align-items: center; gap: 11px; color: inherit; text-decoration: none; }
       .brand-name { display: grid; line-height: 1.2; }
@@ -54,12 +55,14 @@
       .hero-copy { max-width: 640px; margin-bottom: 0; color: var(--muted); font-size: 1rem; }
       .panel, .pause-card, .report-panel { border: 1px solid var(--border); border-radius: 16px; background: var(--surface); }
       .panel { padding: clamp(22px, 4vw, 34px); }
+      .left-rail .panel { border-color: #343634; background: linear-gradient(145deg, #202120 0%, #111211 42%, #090a09 100%); box-shadow: inset 0 1px 0 #ffffff16, 0 18px 42px #0009; }
       .panel-heading { display: flex; justify-content: space-between; align-items: start; gap: 16px; margin-bottom: 25px; }
       .panel-heading h2, .pause-card h2, .report-panel h2 { margin: 0; font-size: 1.28rem; letter-spacing: -.035em; }
       .panel-heading .eyebrow { margin-bottom: 5px; }
       .step-tag { padding: 5px 9px; border: 1px solid var(--border-strong); border-radius: 999px; color: var(--muted); font-size: .72rem; white-space: nowrap; }
       label { display: block; margin: 0 0 7px; color: #c7d2ca; font-size: .88rem; font-weight: 650; }
       .field-help { margin: 0 0 12px; color: var(--subtle); font-size: .86rem; }
+      .local-note { margin: 10px 0 0; padding: 10px 12px; border: 1px solid var(--border); border-radius: 9px; background: var(--surface-raised); color: var(--muted); font-size: .78rem; }
       input, textarea { width: 100%; border: 1px solid var(--border-strong); border-radius: 10px; padding: 12px 14px; outline: none; background: #111814; color: var(--text); font: inherit; transition: border-color 140ms ease, box-shadow 140ms ease; }
       input:focus, textarea:focus { border-color: var(--accent-bright); box-shadow: 0 0 0 3px #62c69a2b; }
       textarea { min-height: 100px; resize: vertical; }
@@ -67,12 +70,14 @@
       button:hover:not(:disabled) { background: var(--accent-hover); transform: translateY(-1px); }
       button:disabled { opacity: .62; cursor: wait; }
       .action-row { display: flex; flex-wrap: wrap; align-items: center; gap: 14px 20px; margin-top: 16px; }
-      .upload-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 10px; margin-top: 14px; }
-      .upload-row label { margin-bottom: 5px; color: var(--muted); font-size: .8rem; }
-      #jd-pdf { padding: 8px; font-size: .82rem; }
+      .upload-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px 10px; margin-top: 14px; }
+      .upload-row label { grid-column: 1 / -1; margin: 0; color: var(--muted); font-size: .8rem; }
+      #jd-pdf { min-width: 0; height: 44px; padding: 6px; font-size: .78rem; }
       #jd-pdf::file-selector-button { margin-right: 9px; border: 1px solid var(--border-strong); border-radius: 6px; padding: 6px 9px; background: var(--surface-soft); color: var(--text); font: inherit; cursor: pointer; }
       .secondary-action { border: 1px solid var(--border-strong); background: var(--surface-raised); color: #c5d7cb; }
       .secondary-action:hover:not(:disabled) { border-color: #64836f; background: var(--surface-soft); }
+      #extract-pdf { height: 44px; padding: 9px 12px; white-space: nowrap; }
+      .content-column { height: 100%; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 0 12px 28px 0; scrollbar-gutter: stable; }
       #pdf-status { min-height: 1.3em; margin: 7px 0 0; color: var(--subtle); font-size: .82rem; }
       #status { display: flex; align-items: center; gap: 9px; min-height: 24px; color: var(--muted); font-size: .85rem; }
       #progress { margin: 0; }
@@ -121,17 +126,21 @@
       #access-error { min-height: 1.4em; margin: 10px 0 0; font-size: .84rem; }
       [hidden] { display: none !important; }
       @media (max-width: 860px) {
-        .app-layout { grid-template-columns: minmax(245px, 320px) minmax(0, 1fr); gap: 24px; }
+        .app-layout { grid-template-columns: minmax(300px, 320px) minmax(0, 1fr); gap: 24px; }
         main { width: min(100% - 36px, 1240px); }
       }
-      @media (max-width: 560px) {
-        main { width: min(100% - 28px, 880px); padding-top: 20px; }
+      @media (max-width: 760px) {
+        html, body { height: auto; overflow: auto; }
+        main { display: block; width: min(100% - 28px, 880px); height: auto; min-height: 100dvh; padding: 20px 0 40px; }
         .topbar { margin-bottom: 36px; }
         .app-layout { grid-template-columns: 1fr; gap: 38px; }
+        .content-column { height: auto; overflow: visible; padding: 0; scrollbar-gutter: auto; }
         .workspace-tag { font-size: 0; }
         .workspace-tag::before { width: 8px; height: 8px; }
         .plan-grid { grid-template-columns: 1fr; }
         .plan-grid .form-field:first-child { grid-column: auto; }
+      }
+      @media (max-width: 400px) {
         .upload-row { grid-template-columns: 1fr; }
       }
       @media (prefers-reduced-motion: reduce) {
@@ -174,8 +183,10 @@
             <label for="request">Hiring request or job description</label>
             <p id="request-help" class="field-help">Enter a role and location, or add a PDF. Extracted text appears here for review before the search starts.</p>
             <textarea id="request" maxlength="20000" aria-describedby="request-help" placeholder="Data analyst in Mumbai, India"></textarea>
+            <p class="local-note">Intake and clarification run on this device with WebGPU. The first use downloads and caches the model. Your prompt and answers are not sent to an LLM API; only parsed scope reaches this app. PDFs are uploaded here for text extraction. Later planning and report steps still use configured hosted models.</p>
             <div class="upload-row">
-              <div><label for="jd-pdf">Job description PDF (4 MB max)</label><input id="jd-pdf" type="file" accept="application/pdf,.pdf" /></div>
+              <label for="jd-pdf">Job description PDF (4 MB max)</label>
+              <input id="jd-pdf" type="file" accept="application/pdf,.pdf" />
               <button id="extract-pdf" class="secondary-action" type="button">Extract PDF text</button>
             </div>
             <p id="pdf-status" role="status" aria-live="polite"></p>
@@ -201,6 +212,7 @@
         </section>
       </div>
     </main>
+    <script type="module" src="/assets/local-intake.js"></script>
     <script>
       let password = "";
       let threadId = sessionStorage.getItem("scout_thread_id") || "";
@@ -416,7 +428,23 @@
           title.textContent = "Clarify the request";
           pause.questions.forEach((question) => fields.push(addField(panel, question, "")));
           submit.textContent = "Continue";
-          submit.onclick = () => resume({ answers: fields.map((field) => field.value) });
+          submit.onclick = async () => {
+            submit.disabled = true;
+            setLoading(true, "Resolving the clarification locally...");
+            try {
+              if (!window.ScoutLocalIntake) throw new Error("The local intake module is still loading. Refresh and try again.");
+              const answers = fields.map((field) => field.value);
+              const localIntake = await window.ScoutLocalIntake.refineRequest(
+                pause.parsed_request, pause.questions, answers,
+                (message) => setLoading(true, message),
+              );
+              await resume({ local_intake: localIntake });
+            } catch (error) {
+              setLoading(false, String(error?.message || "Local clarification could not be completed."));
+              $("progress").className = "error";
+              submit.disabled = false;
+            }
+          };
         } else {
           title.textContent = "Review the search plan";
           const plan = pause.plan;
@@ -662,11 +690,17 @@
         $("report").textContent = "";
         threadId = "";
         sessionStorage.removeItem("scout_thread_id");
-        setLoading(true, "Starting the search...");
+        setLoading(true, "Loading the local intake model...");
         try {
+          if (!window.ScoutLocalIntake) throw new Error("The local intake module is still loading. Refresh and try again.");
+          const localIntake = await window.ScoutLocalIntake.parseRequest(
+            request,
+            (message) => setLoading(true, message),
+          );
+          setLoading(true, "Sending the parsed scope to the search workflow...");
           const response = await fetch("/api/runs", {
             method: "POST", headers: { ...authHeaders(), "Content-Type": "application/json" },
-            body: JSON.stringify({ request }),
+            body: JSON.stringify({ local_intake: localIntake }),
           });
           await consume(response);
         } catch (error) {

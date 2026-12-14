@@ -43,6 +43,7 @@ class ScoutState(TypedDict, total=False):
     model_calls: Annotated[list[dict], add]
     raw_request: str
     parsed_request: dict
+    local_intake: dict
     questions: list[str]
     qa_pairs: Annotated[list[dict], add]
     clarification_rounds: int
