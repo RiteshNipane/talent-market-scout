@@ -1,6 +1,6 @@
 # Talent Market Scout
 
-**Live app:** [Talent Market Scout](https://talent-market-scout-7x6tfi5kw-ritesh-9acb.vercel.app/)
+**Live app:** [Talent Market Scout](https://talent-market-scout-iota.vercel.app/)
 
 **Walkthrough video (first 3 minutes, captions included):** [Watch or download](docs/videos/talent-market-scout-walkthrough-3min.mp4)
 
