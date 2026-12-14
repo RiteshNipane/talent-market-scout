@@ -101,6 +101,12 @@ def browser_intake_enabled() -> bool:
     return os.getenv("BROWSER_INTAKE", "0") == "1"
 
 
+def llm_cache_enabled() -> bool:
+    """Cache model responses by default; set LLM_CACHE=0 or use --no-cache to bypass."""
+    load_dotenv(ROOT / ".env")
+    return os.getenv("LLM_CACHE", "1") != "0"
+
+
 def missing_keys() -> list[str]:
     """Identify missing inputs without reading secret values into a run log."""
     if offline_enabled():

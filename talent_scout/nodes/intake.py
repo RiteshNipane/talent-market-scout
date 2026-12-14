@@ -5,28 +5,10 @@ from ..schemas import ParsedRequest
 from ..llm import structured
 from ..preferences import apply_currency_preference
 from langgraph.config import get_store
+from .intake_rules import GENERIC, INDIA_CITIES, fast_parse_request
 
-GENERIC = {"engineer", "manager", "developer", "analyst", "scientist"}
 VAGUE = {"any", "idk", "whatever", "anywhere", "i don't know", "unsure", ""}
 
-
-INDIA_CITIES = {
-    "bangalore",
-    "bengaluru",
-    "hyderabad",
-    "pune",
-    "mumbai",
-    "chennai",
-    "delhi",
-    "new delhi",
-    "ncr",
-    "delhi ncr",
-    "gurgaon",
-    "gurugram",
-    "noida",
-    "kolkata",
-    "ahmedabad",
-}
 INDIA_REGIONS = {"india", "karnataka", "telangana", "maharashtra", "tamil nadu"}
 
 
@@ -72,12 +54,15 @@ def questions_for(request: ParsedRequest) -> list[str]:
     return list(dict.fromkeys(questions.values()))[:3]
 
 
-def parse_scope(state: dict, model: Runnable) -> tuple[ParsedRequest, list[dict], list[str]]:
+def parse_scope(state: dict, model: Runnable) -> tuple[ParsedRequest, list[dict], list[str], str]:
     """Use a browser parse only when supplied; otherwise call the server model."""
     receipts = []
     errors = []
     if state.get("local_intake"):
-        return ParsedRequest.model_validate(state["local_intake"]), receipts, errors
+        return ParsedRequest.model_validate(state["local_intake"]), receipts, errors, "browser"
+    fast_result = fast_parse_request(state.get("raw_request", ""), state.get("qa_pairs", []))
+    if fast_result is not None:
+        return fast_result, receipts, errors, "rules"
     try:
         request, receipt = structured(
             model,
@@ -94,17 +79,19 @@ def parse_scope(state: dict, model: Runnable) -> tuple[ParsedRequest, list[dict]
             },
         )
         receipts.append(receipt)
+        source = "llm"
     except Exception as exc:
         # An unavailable parser must not silently select a different labour market.
         request = ParsedRequest.model_validate(state.get("parsed_request", {}))
         errors.append(f"Intake unavailable ({type(exc).__name__}).")
-    return request, receipts, errors
+        source = "llm"
+    return request, receipts, errors, source
 
 
 def intake(state: dict, model: Runnable) -> dict:
     """Parse hiring scope and emit the decision inputs for route_after_intake."""
-    request, receipts, errors = parse_scope(state, model)
-    notes = []
+    request, receipts, errors, source = parse_scope(state, model)
+    notes = [f"intake: {source}"]
     last_prompts = state.get("questions", [])
     last_answers = state["qa_pairs"][-len(last_prompts) :] if last_prompts else []
     vague = bool(last_answers) and all(

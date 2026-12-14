@@ -10,7 +10,7 @@ from threading import BoundedSemaphore
 from contextlib import nullcontext
 from langchain_core.exceptions import OutputParserException
 from .validation import validate_draft
-from .config import CONCURRENCY
+from .config import CONCURRENCY, llm_cache_enabled
 
 from dotenv import load_dotenv
 from langchain.chat_models import init_chat_model
@@ -21,6 +21,7 @@ from pydantic import BaseModel, ValidationError
 from tenacity import Retrying, retry_if_exception, stop_after_attempt, wait_exponential
 
 from .config import MODEL_ATTEMPTS, PROVIDER_RPM, ROOT, TIMEOUT, TOKEN_LIMIT
+from .response_cache import cache_key, decode_response, encode_response, get_cached, set_cached
 
 logger = logging.getLogger(__name__)
 _batch_slots = BoundedSemaphore(CONCURRENCY)
@@ -96,6 +97,17 @@ def invoke_provider(
     messages: list, *, bound: Runnable, receipt: dict, schema: type[BaseModel] | None
 ) -> tuple[Any, dict]:
     """Retry quota errors briefly, then let the next bound provider handle failure."""
+    key = cache_key(receipt["node"], receipt["provider"], receipt["model"], messages)
+    if llm_cache_enabled():
+        cached = get_cached(key)
+        if cached is not None:
+            try:
+                value = decode_response(cached)
+                value = validate_output(value, messages, receipt["node"], schema)
+                return value, receipt | {"cache_hit": True}
+            except Exception:
+                # A schema change can invalidate an old record; a normal call will replace it.
+                pass
     retry = Retrying(
         stop=stop_after_attempt(MODEL_ATTEMPTS),
         wait=wait_exponential(max=4),
@@ -104,8 +116,12 @@ def invoke_provider(
     )
     with _batch_slots if receipt["node"] == "analyze_batch" else nullcontext():
         value = checked_output(messages, bound, receipt["node"], schema, retry)
+    if llm_cache_enabled():
+        encoded = encode_response(value)
+        if encoded is not None:
+            set_cached(key, encoded)
     logger.info("%s served by %s/%s", receipt["node"], receipt["provider"], receipt["model"])
-    return value, receipt
+    return value, receipt | {"cache_hit": False}
 
 
 def checked_output(
@@ -116,16 +132,7 @@ def checked_output(
     for attempt in range(2):
         try:
             value = retry(bound.invoke, messages)
-            if schema:
-                value = schema.model_validate(value)
-            if (
-                node == "analyze_batch"
-                and value.batch_id != json.loads(original[-1][1])["batch_id"]
-            ):
-                raise ValueError("Return the supplied batch_id exactly")
-            if node == "write_brief":
-                validate_draft(value, json.loads(original[-1][1]))
-            return value
+            return validate_output(value, original, node, schema)
         except (ValueError, OutputParserException) as exc:
             if attempt or not schema:
                 raise
@@ -138,6 +145,18 @@ def checked_output(
                 ("system", original[0][1] + f" Previous output failed: {cause}. Correct it."),
                 original[-1],
             ]
+
+
+def validate_output(value: Any, messages: list, node: str, schema: type[BaseModel] | None) -> Any:
+    """Apply identical schema and domain checks to fresh and cached outputs."""
+    original = messages
+    if schema:
+        value = schema.model_validate(value)
+    if node == "analyze_batch" and value.batch_id != json.loads(original[-1][1])["batch_id"]:
+        raise ValueError("Return the supplied batch_id exactly")
+    if node == "write_brief":
+        validate_draft(value, json.loads(original[-1][1]))
+    return value
 
 
 def get_model(

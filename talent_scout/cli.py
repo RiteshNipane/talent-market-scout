@@ -3,6 +3,7 @@ from collections.abc import Callable
 from langgraph.graph.state import CompiledStateGraph
 import json
 import logging
+import os
 import sys
 from pathlib import Path
 from uuid import uuid4
@@ -44,7 +45,14 @@ def main() -> None:
         action="store_true",
         help="Use cached postings or the local Bangalore India fixture with a scripted model.",
     )
+    parser.add_argument(
+        "--no-cache",
+        action="store_true",
+        help="Bypass the local model response cache for this process.",
+    )
     args = parser.parse_args()
+    if args.no_cache:
+        os.environ["LLM_CACHE"] = "0"
     logging.basicConfig(level=logging.INFO, format="%(message)s")
     if args.offline or offline_enabled():
         sys.stdout.write("OFFLINE REPLAY | cached postings or historical fixture, scripted model\n")
