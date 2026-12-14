@@ -1,0 +1,680 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#0f1512" />
+    <title>Talent Market Scout</title>
+    <style>
+      :root {
+        color-scheme: dark;
+        --page: #0f1512;
+        --surface: #161e19;
+        --surface-raised: #1c2620;
+        --surface-soft: #222d26;
+        --border: #2c3a31;
+        --border-strong: #3a4a40;
+        --text: #e6eee8;
+        --muted: #a2b0a7;
+        --subtle: #87968d;
+        --accent: #35a77b;
+        --accent-hover: #27845f;
+        --accent-bright: #62c69a;
+        --danger: #f08d8d;
+        font: 16px/1.55 Inter, ui-sans-serif, system-ui, sans-serif;
+        color: var(--text);
+        background: var(--page);
+        font-synthesis: none;
+        text-rendering: optimizeLegibility;
+      }
+      * { box-sizing: border-box; }
+      body { margin: 0; }
+      main { width: min(1240px, calc(100% - 48px)); margin: 0 auto; padding: 30px 0 64px; }
+      .topbar { display: flex; justify-content: space-between; align-items: center; margin-bottom: 54px; }
+      .app-layout { display: grid; grid-template-columns: minmax(300px, 360px) minmax(0, 1fr); align-items: start; gap: clamp(30px, 5vw, 64px); }
+      .left-rail, .content-column { min-width: 0; }
+      .brand { display: flex; align-items: center; gap: 11px; color: inherit; text-decoration: none; }
+      .brand-name { display: grid; line-height: 1.2; }
+      .brand-name strong { font-size: .96rem; letter-spacing: -.02em; }
+      .brand-name small, .eyebrow { color: var(--subtle); font-size: .69rem; font-weight: 750; letter-spacing: .12em; }
+      .brand-name small { margin-top: 4px; }
+      .brand-mark { width: 42px; height: 42px; color: var(--accent-bright); }
+      .brand-mark svg { display: block; width: 100%; height: 100%; }
+      .logo-orbit { transform-origin: 21px 21px; }
+      .brand-mark.is-loading .logo-orbit { animation: orbit 1.1s linear infinite; }
+      .brand-mark.is-loading .logo-signal { animation: signal 850ms ease-in-out infinite alternate; }
+      @keyframes orbit { to { transform: rotate(360deg); } }
+      @keyframes signal { to { opacity: .35; transform: scale(.65); } }
+      .workspace-tag { display: inline-flex; align-items: center; gap: 8px; color: var(--muted); font-size: .76rem; }
+      .workspace-tag::before { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); content: ""; }
+      .hero { max-width: 760px; margin: 0 0 32px; }
+      .eyebrow { margin: 0 0 12px; }
+      h1, h2, p { margin-top: 0; }
+      h1 { margin-bottom: 16px; font-size: clamp(2.3rem, 4.4vw, 3.65rem); line-height: 1.04; letter-spacing: -.06em; }
+      .hero-copy { max-width: 640px; margin-bottom: 0; color: var(--muted); font-size: 1rem; }
+      .panel, .pause-card, .report-panel { border: 1px solid var(--border); border-radius: 16px; background: var(--surface); }
+      .panel { padding: clamp(22px, 4vw, 34px); }
+      .panel-heading { display: flex; justify-content: space-between; align-items: start; gap: 16px; margin-bottom: 25px; }
+      .panel-heading h2, .pause-card h2, .report-panel h2 { margin: 0; font-size: 1.28rem; letter-spacing: -.035em; }
+      .panel-heading .eyebrow { margin-bottom: 5px; }
+      .step-tag { padding: 5px 9px; border: 1px solid var(--border-strong); border-radius: 999px; color: var(--muted); font-size: .72rem; white-space: nowrap; }
+      label { display: block; margin: 0 0 7px; color: #c7d2ca; font-size: .88rem; font-weight: 650; }
+      .field-help { margin: 0 0 12px; color: var(--subtle); font-size: .86rem; }
+      input, textarea { width: 100%; border: 1px solid var(--border-strong); border-radius: 10px; padding: 12px 14px; outline: none; background: #111814; color: var(--text); font: inherit; transition: border-color 140ms ease, box-shadow 140ms ease; }
+      input:focus, textarea:focus { border-color: var(--accent-bright); box-shadow: 0 0 0 3px #62c69a2b; }
+      textarea { min-height: 100px; resize: vertical; }
+      button { border: 0; border-radius: 9px; background: var(--accent); color: #07130d; padding: 11px 16px; font: inherit; font-size: .9rem; font-weight: 700; cursor: pointer; transition: background 140ms ease, transform 140ms ease; }
+      button:hover:not(:disabled) { background: var(--accent-hover); transform: translateY(-1px); }
+      button:disabled { opacity: .62; cursor: wait; }
+      .action-row { display: flex; flex-wrap: wrap; align-items: center; gap: 14px 20px; margin-top: 16px; }
+      .upload-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 10px; margin-top: 14px; }
+      .upload-row label { margin-bottom: 5px; color: var(--muted); font-size: .8rem; }
+      #jd-pdf { padding: 8px; font-size: .82rem; }
+      #jd-pdf::file-selector-button { margin-right: 9px; border: 1px solid var(--border-strong); border-radius: 6px; padding: 6px 9px; background: var(--surface-soft); color: var(--text); font: inherit; cursor: pointer; }
+      .secondary-action { border: 1px solid var(--border-strong); background: var(--surface-raised); color: #c5d7cb; }
+      .secondary-action:hover:not(:disabled) { border-color: #64836f; background: var(--surface-soft); }
+      #pdf-status { min-height: 1.3em; margin: 7px 0 0; color: var(--subtle); font-size: .82rem; }
+      #status { display: flex; align-items: center; gap: 9px; min-height: 24px; color: var(--muted); font-size: .85rem; }
+      #progress { margin: 0; }
+      .status-indicator { width: 7px; height: 7px; border-radius: 50%; background: #59675d; }
+      #status.is-loading .status-indicator { background: var(--accent-bright); animation: signal 850ms ease-in-out infinite alternate; }
+      #status.is-loading { color: #aed9c0; }
+      .error { color: var(--danger) !important; }
+      #pause { display: grid; gap: 14px; margin-top: 18px; }
+      .pause-card, .report-panel { padding: clamp(20px, 3vw, 28px); }
+      .pause-card h2 { margin-bottom: 22px; }
+      .pause-card .form-field { margin-bottom: 16px; }
+      .pause-card textarea { min-height: 112px; }
+      .plan-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 14px; }
+      .plan-grid .form-field:first-child { grid-column: 1 / -1; }
+      .plan-grid .form-field { margin-bottom: 16px; }
+      .report-panel { margin-top: 18px; }
+      .report-panel .panel-heading { margin-bottom: 15px; }
+      .report-content { color: #c8d3cb; font-size: .92rem; }
+      .report-content h2, .report-content h3, .report-content h4 { color: #edf3ee; line-height: 1.3; letter-spacing: -.025em; }
+      .report-content h2 { margin: 25px 0 10px; font-size: 1.08rem; }
+      .report-content h3 { margin: 18px 0 8px; font-size: .98rem; }
+      .report-content h4 { margin: 16px 0 7px; font-size: .92rem; }
+      .report-content p { margin: 0 0 13px; }
+      .report-content ul, .report-content ol { margin: 0 0 16px; padding-left: 22px; }
+      .report-content li { margin: 4px 0; }
+      .report-content strong { color: #e8f1e9; }
+      .report-content a { color: #7ed2a8; }
+      .report-content code { border-radius: 4px; padding: 1px 4px; background: #26332b; color: #c6e6d1; font-size: .88em; }
+      .table-scroll { max-width: 100%; margin: 12px 0 20px; overflow-x: auto; border: 1px solid var(--border); border-radius: 10px; }
+      .table-scroll:focus-visible { outline: 3px solid var(--accent-bright); outline-offset: 2px; }
+      .report-table { width: 100%; min-width: 680px; border-collapse: collapse; font-size: .82rem; line-height: 1.45; }
+      .report-table th, .report-table td { min-width: 85px; padding: 10px 12px; border-bottom: 1px solid #2d3a32; text-align: left; vertical-align: top; overflow-wrap: anywhere; }
+      .report-table th { background: #202a24; color: #c9d5cc; font-size: .76rem; font-weight: 700; }
+      .report-table tbody tr:nth-child(even) td { background: #19211c; }
+      .report-table tr:last-child td { border-bottom: 0; }
+      .report-table td:first-child { min-width: 170px; }
+      .report-table.insights-table { min-width: 980px; }
+      .insights-table th:first-child, .insights-table td:first-child { min-width: 220px; }
+      .insights-table th:nth-child(2), .insights-table td:nth-child(2) { min-width: 112px; white-space: nowrap; }
+      .insights-table th:nth-child(3), .insights-table td:nth-child(3) { min-width: 52px; }
+      .insights-table th:nth-child(4), .insights-table td:nth-child(4) { min-width: 155px; }
+      .insights-table th:nth-child(5), .insights-table td:nth-child(5) { min-width: 300px; }
+      #access { width: 100%; }
+      #access .panel-heading { margin-bottom: 20px; }
+      #access button { margin-top: 14px; }
+      #access-error { min-height: 1.4em; margin: 10px 0 0; font-size: .84rem; }
+      [hidden] { display: none !important; }
+      @media (max-width: 860px) {
+        .app-layout { grid-template-columns: minmax(245px, 320px) minmax(0, 1fr); gap: 24px; }
+        main { width: min(100% - 36px, 1240px); }
+      }
+      @media (max-width: 560px) {
+        main { width: min(100% - 28px, 880px); padding-top: 20px; }
+        .topbar { margin-bottom: 36px; }
+        .app-layout { grid-template-columns: 1fr; gap: 38px; }
+        .workspace-tag { font-size: 0; }
+        .workspace-tag::before { width: 8px; height: 8px; }
+        .plan-grid { grid-template-columns: 1fr; }
+        .plan-grid .form-field:first-child { grid-column: auto; }
+        .upload-row { grid-template-columns: 1fr; }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; }
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <header class="topbar">
+        <a class="brand" href="/" aria-label="Talent Market Scout home">
+          <span id="brand-mark" class="brand-mark" aria-hidden="true">
+            <svg viewBox="0 0 48 48" fill="none">
+              <circle cx="21" cy="21" r="12.5" stroke="currentColor" stroke-width="2.5" />
+              <circle class="logo-orbit" cx="21" cy="21" r="17" stroke="currentColor" stroke-width="2" stroke-dasharray="13 94" stroke-linecap="round" />
+              <path d="m30 30 10 10" stroke="currentColor" stroke-width="3" stroke-linecap="round" />
+              <circle class="logo-signal" cx="21" cy="21" r="4" fill="currentColor" />
+            </svg>
+          </span>
+          <span class="brand-name"><strong>Talent Market Scout</strong><small>LABOR MARKET RESEARCH</small></span>
+        </a>
+        <span class="workspace-tag">Private workspace</span>
+      </header>
+      <div class="app-layout">
+        <aside class="left-rail">
+          <section id="access" class="panel">
+            <div class="panel-heading">
+              <div><p class="eyebrow">PRIVATE WORKSPACE</p><h2>Enter your password</h2></div>
+            </div>
+            <label for="password">Project password</label>
+            <input id="password" type="password" autocomplete="current-password" />
+            <button id="unlock">Continue</button>
+            <p id="access-error" class="error" aria-live="polite"></p>
+          </section>
+          <section id="workspace" class="panel" hidden>
+            <div class="panel-heading">
+              <div><p class="eyebrow">NEW SEARCH</p><h2>Describe the role</h2></div>
+              <span class="step-tag">01 / 03</span>
+            </div>
+            <label for="request">Hiring request or job description</label>
+            <p id="request-help" class="field-help">Enter a role and location, or add a PDF. Extracted text appears here for review before the search starts.</p>
+            <textarea id="request" maxlength="20000" aria-describedby="request-help" placeholder="Data analyst in Mumbai, India"></textarea>
+            <div class="upload-row">
+              <div><label for="jd-pdf">Job description PDF (4 MB max)</label><input id="jd-pdf" type="file" accept="application/pdf,.pdf" /></div>
+              <button id="extract-pdf" class="secondary-action" type="button">Extract PDF text</button>
+            </div>
+            <p id="pdf-status" role="status" aria-live="polite"></p>
+            <div class="action-row">
+              <button id="start">Build search plan</button>
+              <div id="status" role="status" aria-live="polite">
+                <span class="status-indicator" aria-hidden="true"></span><p id="progress"></p>
+              </div>
+            </div>
+          </section>
+        </aside>
+        <section class="content-column">
+          <section class="hero">
+            <p class="eyebrow">RESEARCH WORKSPACE</p>
+            <h1>Build your hiring brief<br />with market evidence.</h1>
+            <p class="hero-copy">Start with a role and location. The scout clarifies anything ambiguous, then waits for your approval before searching.</p>
+          </section>
+          <div id="pause"></div>
+          <section id="report-panel" class="report-panel" hidden>
+            <div class="panel-heading"><div><p class="eyebrow">RESULTS</p><h2>Hiring brief</h2></div><span class="step-tag">03 / 03</span></div>
+            <div id="report" class="report-content"></div>
+          </section>
+        </section>
+      </div>
+    </main>
+    <script>
+      let password = "";
+      let threadId = sessionStorage.getItem("scout_thread_id") || "";
+      let runActive = false;
+      const $ = (id) => document.getElementById(id);
+      let fieldCounter = 0;
+      const authHeaders = () => {
+        const bytes = new TextEncoder().encode(`scout:${password}`);
+        const binary = Array.from(bytes, (byte) => String.fromCharCode(byte)).join("");
+        return { Authorization: `Basic ${btoa(binary)}` };
+      };
+
+      function setLoading(active, message) {
+        $("brand-mark").classList.toggle("is-loading", active);
+        $("status").classList.toggle("is-loading", active);
+        if (message !== undefined) $("progress").textContent = message;
+      }
+
+      function addField(parent, labelText, value, type = "text") {
+        const field = document.createElement("div");
+        field.className = "form-field";
+        const label = document.createElement("label");
+        label.textContent = labelText;
+        const input = document.createElement(type === "textarea" ? "textarea" : "input");
+        input.id = `pause-field-${++fieldCounter}`;
+        label.htmlFor = input.id;
+        if (type !== "textarea") input.type = type;
+        input.value = value ?? "";
+        field.append(label, input);
+        parent.append(field);
+        return input;
+      }
+
+      function appendInline(parent, text) {
+        const pattern = /\*\*[^*]+\*\*|`[^`]+`|\[[^\]]+\]\(https?:\/\/[^)\s]+\)/g;
+        let offset = 0;
+        for (const match of text.matchAll(pattern)) {
+          parent.append(document.createTextNode(text.slice(offset, match.index)));
+          const token = match[0];
+          if (token.startsWith("**")) {
+            const strong = document.createElement("strong");
+            strong.textContent = token.slice(2, -2);
+            parent.append(strong);
+          } else if (token.startsWith("`")) {
+            const code = document.createElement("code");
+            code.textContent = token.slice(1, -1);
+            parent.append(code);
+          } else {
+            const link = token.match(/^\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)$/);
+            const anchor = document.createElement("a");
+            anchor.textContent = link[1];
+            anchor.href = link[2];
+            anchor.target = "_blank";
+            anchor.rel = "noopener noreferrer";
+            parent.append(anchor);
+          }
+          offset = match.index + token.length;
+        }
+        parent.append(document.createTextNode(text.slice(offset)));
+      }
+
+      function tableCells(line) {
+        const source = line.trim().replace(/^\|/, "").replace(/\|$/, "");
+        const cells = [];
+        let cell = "";
+        let escaped = false;
+        for (const character of source) {
+          if (character === "|" && !escaped) {
+            cells.push(cell.trim());
+            cell = "";
+            continue;
+          }
+          cell += character;
+          if (character === "\\") escaped = !escaped;
+          else escaped = false;
+        }
+        cells.push(cell.trim());
+        return cells.map((value) => value.replace(/\\\|/g, "|"));
+      }
+
+      function isTableDivider(line) {
+        return tableCells(line).every((cell) => /^:?-{3,}:?$/.test(cell));
+      }
+
+      function isTableStart(lines, index) {
+        return lines[index]?.includes("|") && isTableDivider(lines[index + 1] || "");
+      }
+
+      function renderTable(lines, start) {
+        const wrapper = document.createElement("div");
+        wrapper.className = "table-scroll";
+        wrapper.setAttribute("role", "region");
+        wrapper.setAttribute("aria-label", "Scrollable hiring brief table");
+        wrapper.tabIndex = 0;
+        const table = document.createElement("table");
+        const headers = tableCells(lines[start]);
+        table.className = headers[0]?.toLowerCase() === "observation"
+          ? "report-table insights-table"
+          : "report-table";
+        const head = document.createElement("thead");
+        const headerRow = document.createElement("tr");
+        headers.forEach((value) => {
+          const cell = document.createElement("th");
+          cell.scope = "col";
+          appendInline(cell, value);
+          headerRow.append(cell);
+        });
+        head.append(headerRow);
+        table.append(head);
+        const body = document.createElement("tbody");
+        let index = start + 2;
+        while (index < lines.length && lines[index].includes("|")) {
+          const row = document.createElement("tr");
+          tableCells(lines[index]).forEach((value) => {
+            const cell = document.createElement("td");
+            appendInline(cell, value);
+            row.append(cell);
+          });
+          body.append(row);
+          index += 1;
+        }
+        table.append(body);
+        wrapper.append(table);
+        $("report").append(wrapper);
+        return index;
+      }
+
+      function isReportBlock(lines, index) {
+        const line = lines[index] || "";
+        return /^#{1,6}\s/.test(line) || /^\s*[-*]\s+/.test(line)
+          || /^\s*\d+\.\s+/.test(line) || /^\s*[-*_]{3,}\s*$/.test(line)
+          || isTableStart(lines, index);
+      }
+
+      function renderReport(markdown) {
+        const root = $("report");
+        root.replaceChildren();
+        const lines = (markdown || "").split(/\r?\n/);
+        let index = 0;
+        while (index < lines.length) {
+          const line = lines[index].trim();
+          if (!line || /^[-*_]{3,}$/.test(line)) {
+            index += 1;
+            continue;
+          }
+          if (isTableStart(lines, index)) {
+            index = renderTable(lines, index);
+            continue;
+          }
+          const heading = line.match(/^(#{1,6})\s+(.+)$/);
+          if (heading) {
+            const level = Math.min(4, heading[1].length + 1);
+            const element = document.createElement(`h${level}`);
+            appendInline(element, heading[2]);
+            root.append(element);
+            index += 1;
+            continue;
+          }
+          const listMatch = line.match(/^([-*]|\d+\.)\s+(.+)$/);
+          if (listMatch) {
+            const ordered = /^\d/.test(listMatch[1]);
+            const list = document.createElement(ordered ? "ol" : "ul");
+            while (index < lines.length && /^\s*([-*]|\d+\.)\s+/.test(lines[index])) {
+              const item = lines[index].trim().replace(/^([-*]|\d+\.)\s+/, "");
+              const entry = document.createElement("li");
+              appendInline(entry, item);
+              list.append(entry);
+              index += 1;
+            }
+            root.append(list);
+            continue;
+          }
+          const paragraph = document.createElement("p");
+          const paragraphLines = [];
+          while (index < lines.length && lines[index].trim() && !isReportBlock(lines, index)) {
+            paragraphLines.push(lines[index].trim());
+            index += 1;
+          }
+          appendInline(paragraph, paragraphLines.join(" "));
+          root.append(paragraph);
+        }
+      }
+
+      function renderState(state) {
+        threadId = state.thread_id;
+        sessionStorage.setItem("scout_thread_id", threadId);
+        runActive = state.status === "running";
+        $("start").disabled = runActive;
+        setLoading(false);
+        $("progress").className = "";
+        $("pause").replaceChildren();
+        $("report").replaceChildren();
+        $("report-panel").hidden = true;
+        if (state.status === "paused") renderPause(state.pause);
+        if (state.status === "complete") {
+          $("report-panel").hidden = false;
+          $("progress").textContent = "Brief complete.";
+          renderReport(state.brief_markdown);
+        }
+        if (state.status === "running") {
+          $("progress").textContent = "Run is active. Refresh again to check its latest saved state.";
+        }
+      }
+
+      function renderPause(pause) {
+        const panel = document.createElement("div");
+        panel.className = "pause-card";
+        const title = document.createElement("h2");
+        const fields = [];
+        const submit = document.createElement("button");
+        submit.className = "primary-action";
+        if (pause.kind === "clarification") {
+          title.textContent = "Clarify the request";
+          pause.questions.forEach((question) => fields.push(addField(panel, question, "")));
+          submit.textContent = "Continue";
+          submit.onclick = () => resume({ answers: fields.map((field) => field.value) });
+        } else {
+          title.textContent = "Review the search plan";
+          const plan = pause.plan;
+          const grid = document.createElement("div");
+          grid.className = "plan-grid";
+          panel.append(grid);
+          const titles = addField(grid, "Titles (one per line)", plan.title_variants.join("\n"), "textarea");
+          const where = addField(grid, "Location", plan.where);
+          const days = addField(grid, "Look back (days)", plan.max_days_old, "number");
+          const distance = addField(grid, "Radius (km)", plan.distance, "number");
+          const minimum = addField(grid, "Minimum relevant postings", plan.min_relevant, "number");
+          const target = addField(grid, "Target postings", plan.target_postings, "number");
+          submit.textContent = "Approve and search";
+          submit.onclick = () => resume({ edits: {
+            title_variants: titles.value.split("\n").map((item) => item.trim()).filter(Boolean),
+            where: where.value,
+            max_days_old: Number(days.value),
+            distance: Number(distance.value),
+            min_relevant: Number(minimum.value),
+            target_postings: Number(target.value),
+          }});
+        }
+        panel.prepend(title);
+        panel.append(submit);
+        $("pause").append(panel);
+        setLoading(false);
+        $("progress").className = "";
+        $("progress").textContent = pause.kind === "plan" ? "Review before fetching starts." : "Answer to continue.";
+      }
+
+      function readableError(error) {
+        const message = String(error?.message || "");
+        if (/network|fetch failed|load failed|connection interrupted/i.test(message)) {
+          return "Connection interrupted. Refresh to restore the run's saved state.";
+        }
+        return message || "The request could not be completed.";
+      }
+
+      function isConnectionError(error) {
+        return /network|fetch failed|load failed|connection interrupted/i.test(
+          String(error?.message || ""),
+        );
+      }
+
+      const wait = (milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds));
+
+      async function restoreSavedRun() {
+        if (!threadId) return false;
+        const deadline = Date.now() + 280000;
+        while (Date.now() < deadline) {
+          try {
+            const response = await fetch(`/api/runs/${encodeURIComponent(threadId)}`, {
+              headers: authHeaders(),
+            });
+            if (response.status === 404) {
+              await wait(1500);
+              continue;
+            }
+            if (!response.ok) return false;
+            const state = await response.json();
+            if (state.status === "running") {
+              runActive = true;
+              $("start").disabled = true;
+              setLoading(true, "The saved run is still processing...");
+              await wait(4000);
+              continue;
+            }
+            renderState(state);
+            if (state.status === "paused") {
+              $("progress").textContent = state.pause.kind === "plan"
+                ? "Connection restored. Your saved plan is ready to review."
+                : "Connection restored. Answer the saved question to continue.";
+            }
+            return true;
+          } catch {
+            await wait(3000);
+          }
+        }
+        runActive = true;
+        $("start").disabled = true;
+        setLoading(false, "The saved run is still active. Refresh to check its latest state.");
+        return true;
+      }
+
+      async function handleRunError(error) {
+        if (isConnectionError(error)) {
+          setLoading(true, "Connection interrupted. Restoring the saved run...");
+          if (await restoreSavedRun()) return true;
+        }
+        runActive = false;
+        $("start").disabled = false;
+        setLoading(false, readableError(error));
+        $("progress").className = "error";
+        return false;
+      }
+
+      async function consume(response) {
+        if (!response.ok) {
+          const data = await response.json().catch(() => ({}));
+          if (response.status === 409 && await restoreSavedRun()) return;
+          throw new Error(data.detail || "The request could not be completed.");
+        }
+        const responseThreadId = response.headers.get("X-Run-Id");
+        if (responseThreadId) {
+          threadId = responseThreadId;
+          sessionStorage.setItem("scout_thread_id", threadId);
+        }
+        const reader = response.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = "";
+        let receivedState = false;
+        try {
+          while (true) {
+            const { value, done } = await reader.read();
+            buffer += decoder.decode(value || new Uint8Array(), { stream: !done });
+            let boundary;
+            while ((boundary = buffer.indexOf("\n\n")) >= 0) {
+              const block = buffer.slice(0, boundary);
+              buffer = buffer.slice(boundary + 2);
+              const line = block.split("\n").find((item) => item.startsWith("data: "));
+              if (!line) continue;
+              const payload = JSON.parse(line.slice(6));
+              const name = block.split("\n").find((item) => item.startsWith("event: "))?.slice(7);
+              if (name === "run") {
+                threadId = payload.thread_id;
+                sessionStorage.setItem("scout_thread_id", threadId);
+              }
+              if (name === "step") setLoading(true, payload.label);
+              if (name === "heartbeat") setLoading(true, payload.label);
+              if (name === "state") {
+                renderState(payload);
+                receivedState = true;
+              }
+              if (name === "error") throw new Error(payload.message);
+            }
+            if (done) break;
+          }
+        } catch (error) {
+          if (receivedState && error instanceof TypeError) return;
+          throw new Error(readableError(error));
+        }
+      }
+
+      async function resume(payload) {
+        const buttons = $("pause").querySelectorAll("button");
+        buttons.forEach((button) => { button.disabled = true; });
+        runActive = true;
+        $("start").disabled = true;
+        $("progress").className = "";
+        setLoading(true, "Continuing the market analysis...");
+        try {
+          const response = await fetch(`/api/runs/${encodeURIComponent(threadId)}/resume`, {
+            method: "POST", headers: { ...authHeaders(), "Content-Type": "application/json" },
+            body: JSON.stringify(payload),
+          });
+          await consume(response);
+        } catch (error) {
+          const restored = await handleRunError(error);
+          if (!restored) buttons.forEach((button) => { button.disabled = false; });
+        }
+      }
+
+      $("jd-pdf").onchange = () => { $("pdf-status").textContent = ""; };
+
+      $("extract-pdf").onclick = async () => {
+        const file = $("jd-pdf").files[0];
+        if (!file) {
+          $("pdf-status").textContent = "Choose a job description PDF first.";
+          return;
+        }
+        if (file.size > 4 * 1024 * 1024) {
+          $("pdf-status").textContent = "PDF is too large. The upload limit is 4 MB.";
+          return;
+        }
+        const button = $("extract-pdf");
+        button.disabled = true;
+        $("pdf-status").textContent = "";
+        $("progress").className = "";
+        setLoading(true, "Extracting text from the PDF...");
+        try {
+          const response = await fetch("/api/extract", {
+            method: "POST",
+            headers: { ...authHeaders(), "Content-Type": "application/pdf" },
+            body: file,
+          });
+          const data = await response.json().catch(() => ({}));
+          if (!response.ok) throw new Error(data.detail || "The PDF could not be read.");
+          const existing = $("request").value.trim();
+          const extracted = data.text.trim();
+          const combined = existing
+            ? `${existing}\n\nJob description from PDF:\n${extracted}`
+            : extracted;
+          if (combined.length > 20000) {
+            throw new Error("Combined request is too long. Shorten the text before using this PDF.");
+          }
+          $("request").value = combined;
+          $("pdf-status").textContent = `Extracted ${extracted.length.toLocaleString()} characters from ${file.name}. Review the role and location before continuing.`;
+          setLoading(false, "PDF text is ready to review.");
+        } catch (error) {
+          $("pdf-status").textContent = String(error?.message || "The PDF could not be read.");
+          setLoading(false, "PDF extraction could not be completed.");
+          $("progress").className = "error";
+        } finally {
+          button.disabled = false;
+        }
+      };
+
+      $("unlock").onclick = async () => {
+        password = $("password").value;
+        const response = await fetch("/api/auth/check", { headers: authHeaders() });
+        if (response.ok) {
+          $("access").hidden = true;
+          $("workspace").hidden = false;
+          $("access-error").textContent = "";
+          if (threadId) {
+            const saved = await fetch(`/api/runs/${encodeURIComponent(threadId)}`, {
+              headers: authHeaders(),
+            });
+            if (saved.ok) {
+              renderState(await saved.json());
+              if (runActive) await restoreSavedRun();
+            }
+            else sessionStorage.removeItem("scout_thread_id");
+          }
+        } else if (response.status === 503) {
+          $("access-error").textContent = "Hosted access is not configured yet.";
+        } else {
+          $("access-error").textContent = "Access denied. Check the project password.";
+        }
+      };
+
+      $("start").onclick = async () => {
+        const request = $("request").value.trim();
+        if (request.length < 5) {
+          $("progress").textContent = "Enter a role and location to start.";
+          return;
+        }
+        $("start").disabled = true;
+        runActive = true;
+        $("progress").className = "";
+        $("pause").replaceChildren();
+        $("report-panel").hidden = true;
+        $("report").textContent = "";
+        threadId = "";
+        sessionStorage.removeItem("scout_thread_id");
+        setLoading(true, "Starting the search...");
+        try {
+          const response = await fetch("/api/runs", {
+            method: "POST", headers: { ...authHeaders(), "Content-Type": "application/json" },
+            body: JSON.stringify({ request }),
+          });
+          await consume(response);
+        } catch (error) {
+          await handleRunError(error);
+        } finally {
+          $("start").disabled = runActive;
+        }
+      };
+    </script>
+  </body>
+</html>

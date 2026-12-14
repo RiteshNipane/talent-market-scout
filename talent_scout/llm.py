@@ -1,0 +1,175 @@
+"""Prepare each provider independently, then chain compatible runnables."""
+
+import json
+import logging
+import os
+from collections.abc import Sequence
+from functools import lru_cache, partial
+from typing import Any
+from threading import BoundedSemaphore
+from contextlib import nullcontext
+from langchain_core.exceptions import OutputParserException
+from .validation import validate_draft
+from .config import CONCURRENCY
+
+from dotenv import load_dotenv
+from langchain.chat_models import init_chat_model
+from langchain_core.language_models import BaseChatModel
+from langchain_core.rate_limiters import InMemoryRateLimiter
+from langchain_core.runnables import Runnable, RunnableLambda
+from pydantic import BaseModel, ValidationError
+from tenacity import Retrying, retry_if_exception, stop_after_attempt, wait_exponential
+
+from .config import MODEL_ATTEMPTS, PROVIDER_RPM, ROOT, TIMEOUT, TOKEN_LIMIT
+
+logger = logging.getLogger(__name__)
+_batch_slots = BoundedSemaphore(CONCURRENCY)
+
+# Local .env.example is not included in Vercel deployments, so keep working defaults here.
+DEFAULT_MODELS = {
+    "gemini": {
+        "intake": "gemini-3.1-flash-lite",
+        "plan_search": "gemini-3.1-flash-lite",
+        "fetch_agent": "gemini-3.1-flash-lite",
+        "analyze_batch": "gemini-3.1-flash-lite",
+        "write_brief": "gemini-3.5-flash-lite",
+    },
+    "groq": {
+        "intake": "openai/gpt-oss-20b",
+        "plan_search": "openai/gpt-oss-20b",
+        "fetch_agent": "openai/gpt-oss-20b",
+        "analyze_batch": "openai/gpt-oss-20b",
+        "write_brief": "openai/gpt-oss-120b",
+    },
+}
+
+
+@lru_cache
+def limiter(provider: str) -> InMemoryRateLimiter:
+    """Share a single request budget across that provider's concurrent batches."""
+    return InMemoryRateLimiter(requests_per_second=PROVIDER_RPM[provider] / 60, max_bucket_size=1)
+
+
+def candidates(node: str) -> list[tuple[str, str, Any]]:
+    """Build configured providers in preference order; model IDs come from the environment."""
+    load_dotenv(ROOT / ".env")
+    result = []
+    for provider, adapter in [("gemini", "google_genai"), ("groq", "groq"), ("nvidia", "openai")]:
+        # NVIDIA's OpenAI-compatible endpoint answered every structured call with a 400
+        # during evaluation, so it stays opt-in: a key alone no longer puts it in the
+        # default chain. Set SCOUT_ENABLE_NVIDIA=1 to try it explicitly.
+        if provider == "nvidia" and os.getenv("SCOUT_ENABLE_NVIDIA") != "1":
+            continue
+        key = os.getenv(provider.upper() + "_API_KEY")
+        if not key:
+            continue
+        variable = f"{provider}_{node}_MODEL".upper()
+        model = os.getenv(variable) or DEFAULT_MODELS.get(provider, {}).get(node)
+        if not model:
+            raise ValueError(f"Missing {variable}. Set a model for this provider and node.")
+        options = (
+            {"base_url": "https://integrate.api.nvidia.com/v1", "use_responses_api": False}
+            if provider == "nvidia"
+            else {}
+        )
+        chat = init_chat_model(
+            model,
+            model_provider=adapter,
+            api_key=key,
+            max_tokens=TOKEN_LIMIT[node],
+            max_retries=0,
+            timeout=TIMEOUT,
+            rate_limiter=limiter(provider),
+            **options,
+        )
+        result.append((provider, model, chat))
+    return result
+
+
+def rate_limited(exc: BaseException) -> bool:
+    """Recognize HTTP and Google SDK quota errors without logging sensitive messages."""
+    status = getattr(exc, "status_code", None) or getattr(exc, "code", None)
+    return status == 429 or getattr(getattr(exc, "response", None), "status_code", None) == 429
+
+
+def invoke_provider(
+    messages: list, *, bound: Runnable, receipt: dict, schema: type[BaseModel] | None
+) -> tuple[Any, dict]:
+    """Retry quota errors briefly, then let the next bound provider handle failure."""
+    retry = Retrying(
+        stop=stop_after_attempt(MODEL_ATTEMPTS),
+        wait=wait_exponential(max=4),
+        retry=retry_if_exception(rate_limited),
+        reraise=True,
+    )
+    with _batch_slots if receipt["node"] == "analyze_batch" else nullcontext():
+        value = checked_output(messages, bound, receipt["node"], schema, retry)
+    logger.info("%s served by %s/%s", receipt["node"], receipt["provider"], receipt["model"])
+    return value, receipt
+
+
+def checked_output(
+    messages: list, bound: Runnable, node: str, schema: type[BaseModel] | None, retry: Retrying
+) -> Any:
+    """Give this provider one correction before the enclosing runnable tries its fallback."""
+    original = messages
+    for attempt in range(2):
+        try:
+            value = retry(bound.invoke, messages)
+            if schema:
+                value = schema.model_validate(value)
+            if (
+                node == "analyze_batch"
+                and value.batch_id != json.loads(original[-1][1])["batch_id"]
+            ):
+                raise ValueError("Return the supplied batch_id exactly")
+            if node == "write_brief":
+                validate_draft(value, json.loads(original[-1][1]))
+            return value
+        except (ValueError, OutputParserException) as exc:
+            if attempt or not schema:
+                raise
+            cause = str(exc)[:140] if type(exc) is ValueError else type(exc).__name__
+            if isinstance(exc, ValidationError):
+                cause = ", ".join(
+                    f"{e['loc']}: {e['type']}" for e in exc.errors(include_input=False)[:4]
+                )
+            messages = [
+                ("system", original[0][1] + f" Previous output failed: {cause}. Correct it."),
+                original[-1],
+            ]
+
+
+def get_model(
+    node: str,
+    *,
+    schema: type[BaseModel] | None = None,
+    tools: list | None = None,
+    providers: Sequence[tuple[str, str, Any]] | None = None,
+) -> Runnable:
+    """Bind each model's schema or tools before with_fallbacks hides adapter methods."""
+    chain = []
+    for provider, name, chat in candidates(node) if providers is None else providers:
+        options = (
+            {"method": "function_calling"}
+            if provider == "nvidia" and isinstance(chat, BaseChatModel)
+            else {}
+        )
+        bound = chat.bind_tools(tools) if tools else chat.with_structured_output(schema, **options)
+        receipt = {"node": node, "provider": provider, "model": name}
+        chain.append(
+            RunnableLambda(partial(invoke_provider, bound=bound, receipt=receipt, schema=schema))
+        )
+    if not chain:
+        raise ValueError("No configured model provider. Use --offline for the fixture walkthrough.")
+    return chain[0].with_fallbacks(chain[1:])
+
+
+def structured(
+    model: Runnable, schema: type[BaseModel], instruction: str, data: dict
+) -> tuple[Any, dict]:
+    """Keep untrusted request or posting data in the user message."""
+    value, receipt = model.invoke(
+        [("system", instruction), ("human", json.dumps(data, ensure_ascii=False))]
+    )
+    return schema.model_validate(value), receipt

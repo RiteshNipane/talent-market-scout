@@ -125,4 +125,3 @@ These are dated examples, not fresh search results. Each sample's `run_log.md` s
 - `\.venv\Scripts\python.exe -m scripts.smoke_test_models` checks configured model providers; NVIDIA is skipped unless explicitly enabled.
 
 See [WRITEUP.md](WRITEUP.md) for the design and observed failures, and [DEMO_SCRIPT.md](DEMO_SCRIPT.md) for a timed walkthrough. [INTERVIEW_PREP.md](INTERVIEW_PREP.md) is a local rehearsal checklist and is intentionally gitignored.
-
