@@ -2,7 +2,7 @@
 
 ## Hosted web app
 
-`api/main.py` serves the minimal UI in `frontend/`. The Streamlit app remains available for local use. In Vercel, configure `SCOUT_UI_PASSWORD`, `SCOUT_STORE_DSN`, `SCOUT_HOSTED=1`, and at least one supported model key and jobs-source key. Never deploy `.env`. Vercel's filesystem is ephemeral: set `LLM_CACHE_PATH=/tmp/llm_responses.sqlite3` and `ANALYSIS_CACHE_PATH=/tmp/posting_analyses.sqlite3` for writable, instance-local caches. LangGraph preferences and pause checkpoints require PostgreSQL.
+`api/main.py` serves the minimal public UI in `frontend/`. The Streamlit app remains available for local use. In Vercel, configure `SCOUT_STORE_DSN`, `SCOUT_HOSTED=1`, and at least one supported model key and jobs-source key. The hosted API has no password gate: anyone who can open the deployment can start runs, so provider quotas may be consumed by public traffic. There is no login or per-user workspace isolation; visitors share the configured `SCOUT_USER_ID` (default `web`) and its saved currency preference. Do not submit confidential hiring details. Never deploy `.env`. Vercel's filesystem is ephemeral: set `LLM_CACHE_PATH=/tmp/llm_responses.sqlite3` and `ANALYSIS_CACHE_PATH=/tmp/analysis_cache.sqlite3` for writable, instance-local caches. LangGraph preferences and pause checkpoints require PostgreSQL.
 
 ## Durable preferences and pauses
 

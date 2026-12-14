@@ -47,7 +47,6 @@ def test_edit_plan_before_first_fetch(tmp_path: Path, monkeypatch: pytest.Monkey
 def test_ui_through_both_pauses(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Exercise clarification, plan review and the completed Streamlit report."""
     monkeypatch.setenv("SCOUT_HOSTED", "0")
-    monkeypatch.setenv("SCOUT_UI_PASSWORD", "")
     for key in ["ADZUNA_APP_ID", "ADZUNA_APP_KEY", "GEMINI_API_KEY"]:
         monkeypatch.setenv(key, "offline")
     graph = build_graph(model=FixtureModel(), search=fixture_tool(tmp_path))
@@ -104,10 +103,13 @@ def test_provider_outage_finishes_without_inventing_scope(tmp_path: Path) -> Non
     assert result["brief"]["run_notes"]["errors"]
 
 
-def test_hosted_ui_requires_password(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Missing hosting credentials must block even the first model call."""
+def test_hosted_ui_needs_durable_store_not_a_password(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Public hosted UI still needs durable storage for resumable graph pauses."""
     monkeypatch.setenv("SCOUT_HOSTED", "1")
-    monkeypatch.setenv("SCOUT_UI_PASSWORD", "")
+    monkeypatch.setenv("SCOUT_STORE_DSN", "")
+    monkeypatch.setenv("POSTGRES_URL", "")
+    monkeypatch.setenv("DATABASE_URL", "")
     path = Path(__file__).parents[1] / "app/streamlit_app.py"
     app = AppTest.from_file(str(path)).run()
-    assert app.error and not app.text_area
+    assert app.error and "SCOUT_STORE_DSN" in app.error[0].value
+    assert not any(field.label == "Access password" for field in app.text_input)

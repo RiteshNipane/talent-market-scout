@@ -552,24 +552,6 @@
       min-width: 300px;
     }
 
-    #access {
-      width: 100%;
-    }
-
-    #access .panel-heading {
-      margin-bottom: 20px;
-    }
-
-    #access button {
-      margin-top: 14px;
-    }
-
-    #access-error {
-      min-height: 1.4em;
-      margin: 10px 0 0;
-      font-size: .84rem;
-    }
-
     [hidden] {
       display: none !important;
     }
@@ -689,23 +671,11 @@
         </span>
         <span class="brand-name"><strong>Talent Market Scout</strong><small>LABOR MARKET RESEARCH</small></span>
       </a>
-      <span class="workspace-tag">Private workspace</span>
+      <span class="workspace-tag">Public demo</span>
     </header>
     <div class="app-layout">
       <aside class="left-rail">
-        <section id="access" class="panel">
-          <div class="panel-heading">
-            <div>
-              <p class="eyebrow">PRIVATE WORKSPACE</p>
-              <h2>Enter your password</h2>
-            </div>
-          </div>
-          <label for="password">Project password</label>
-          <input id="password" type="password" autocomplete="current-password" />
-          <button id="unlock">Continue</button>
-          <p id="access-error" class="error" aria-live="polite"></p>
-        </section>
-        <section id="workspace" class="panel" hidden>
+        <section id="workspace" class="panel">
           <div class="panel-heading">
             <div>
               <p class="eyebrow">NEW SEARCH</p>
@@ -748,18 +718,11 @@
     </div>
   </main>
   <script>
-    let password = "";
-      let browserIntakeEnabled = false;
+    let browserIntakeEnabled = false;
     let threadId = sessionStorage.getItem("scout_thread_id") || "";
     let runActive = false;
     const $ = (id) => document.getElementById(id);
     let fieldCounter = 0;
-    const authHeaders = () => {
-      const bytes = new TextEncoder().encode(`scout:${password}`);
-      const binary = Array.from(bytes, (byte) => String.fromCharCode(byte)).join("");
-      return { Authorization: `Basic ${btoa(binary)}` };
-    };
-
       function showIntakeNotice(message) {
         const notice = $("intake-notice");
         notice.textContent = message;
@@ -1044,9 +1007,7 @@
       const deadline = Date.now() + 280000;
       while (Date.now() < deadline) {
         try {
-          const response = await fetch(`/api/runs/${encodeURIComponent(threadId)}`, {
-            headers: authHeaders(),
-          });
+          const response = await fetch(`/api/runs/${encodeURIComponent(threadId)}`);
           if (response.status === 404) {
             await wait(1500);
             continue;
@@ -1145,7 +1106,7 @@
       setLoading(true, "Continuing the market analysis...");
       try {
         const response = await fetch(`/api/runs/${encodeURIComponent(threadId)}/resume`, {
-          method: "POST", headers: { ...authHeaders(), "Content-Type": "application/json" },
+          method: "POST", headers: { "Content-Type": "application/json" },
           body: JSON.stringify(payload),
         });
         await consume(response);
@@ -1155,35 +1116,27 @@
       }
     }
 
-    $("unlock").onclick = async () => {
-      password = $("password").value;
-      const response = await fetch("/api/auth/check", { headers: authHeaders() });
-      if (response.ok) {
-        const configResponse = await fetch("/api/config", { headers: authHeaders() });
-        const config = configResponse.ok ? await configResponse.json() : {};
-        browserIntakeEnabled = config.browser_intake === true;
-        showIntakeNotice(browserIntakeEnabled
-          ? "Browser intake is enabled. Its first use downloads the model; if local inference fails, the request falls back to server intake."
-          : "");
-        $("access").hidden = true;
-        $("workspace").hidden = false;
-        $("access-error").textContent = "";
-        if (threadId) {
-          const saved = await fetch(`/api/runs/${encodeURIComponent(threadId)}`, {
-            headers: authHeaders(),
-          });
-          if (saved.ok) {
-            renderState(await saved.json());
-            if (runActive) await restoreSavedRun();
-          }
-          else sessionStorage.removeItem("scout_thread_id");
-        }
-      } else if (response.status === 503) {
-        $("access-error").textContent = "Hosted access is not configured yet.";
+    async function initializeWorkspace() {
+      const response = await fetch("/api/config");
+      const config = response.ok ? await response.json() : {};
+      browserIntakeEnabled = config.browser_intake === true;
+      showIntakeNotice(browserIntakeEnabled
+        ? "Browser intake is enabled. Its first use downloads the model; if local inference fails, the request falls back to server intake."
+        : "");
+      if (!threadId) return;
+
+      const saved = await fetch(`/api/runs/${encodeURIComponent(threadId)}`);
+      if (saved.ok) {
+        renderState(await saved.json());
+        if (runActive) await restoreSavedRun();
       } else {
-        $("access-error").textContent = "Access denied. Check the project password.";
+        sessionStorage.removeItem("scout_thread_id");
       }
-    };
+    }
+
+    initializeWorkspace().catch(() => {
+      showIntakeNotice("Could not restore the saved run. Refresh the page and try again.");
+    });
 
     $("start").onclick = async () => {
       const request = $("request").value.trim();
@@ -1216,7 +1169,7 @@
         }
         setLoading(true, "Sending the request to the search workflow...");
         const response = await fetch("/api/runs", {
-          method: "POST", headers: { ...authHeaders(), "Content-Type": "application/json" },
+          method: "POST", headers: { "Content-Type": "application/json" },
           body: JSON.stringify(payload),
         });
         await consume(response);

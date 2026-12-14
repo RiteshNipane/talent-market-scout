@@ -6,6 +6,8 @@ Typed LangGraph state carries a hiring request, search plan, postings, fetch log
 
 The current source scope is India: matching cache first, then Jooble, with Adzuna fallback. Clarification and plan review pause before search and resume on the same thread ID.
 
+The hosted demo is public so reviewers can open it without a password. It has no login or per-user workspace isolation; all visitors share the hosted preference identity. Public traffic can consume the configured model and jobs-provider quotas, so the app is for demo use and should not receive confidential hiring details.
+
 ## Human review
 
 Intake pauses when the role or location needs clarification. The user can also edit the plan before fetching. The CLI and Streamlit UI resume the same thread. After resume, an interrupted node starts from its first line; side effects therefore belong after the interrupt. The ambiguous India example resolves to AI/ML engineer in Mumbai.

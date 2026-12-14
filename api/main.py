@@ -1,6 +1,5 @@
-"""Small authenticated HTTP surface for Vercel's Python runtime."""
+"""Small public HTTP surface for Vercel's Python runtime."""
 
-import hmac
 import json
 import os
 from collections.abc import Iterator
@@ -13,7 +12,6 @@ from uuid import uuid4
 
 from fastapi import Depends, FastAPI, HTTPException
 from fastapi.responses import StreamingResponse
-from fastapi.security import HTTPBasic, HTTPBasicCredentials
 from fastapi.staticfiles import StaticFiles
 from langgraph.graph.state import CompiledStateGraph
 from langgraph.types import Command
@@ -24,7 +22,6 @@ from talent_scout.graph import build_graph
 from talent_scout.schemas import ParsedRequest, SearchPlan
 
 app = FastAPI(title="Talent Market Scout API", docs_url=None, redoc_url=None)
-basic_auth = HTTPBasic()
 STEP_LABELS = {
     "intake": "Reading the hiring request",
     "clarify": "Preparing a clarification",
@@ -72,13 +69,8 @@ def graph() -> CompiledStateGraph:
         raise RuntimeError("Configure SCOUT_STORE_DSN for durable hosted sessions.") from None
 
 
-def user_id(credentials: HTTPBasicCredentials = Depends(basic_auth)) -> str:
-    """Authenticate the single-owner hosted UI without logging its password."""
-    expected = os.getenv("SCOUT_UI_PASSWORD", "")
-    if not expected:
-        raise HTTPException(503, "Hosted access password is not configured.")
-    if not hmac.compare_digest(credentials.password.encode(), expected.encode()):
-        raise HTTPException(401, "Access denied.", headers={"WWW-Authenticate": "Basic"})
+def user_id() -> str:
+    """Use one anonymous workspace identity for the public hosted demo."""
     return os.getenv("SCOUT_USER_ID", "web")
 
 
@@ -179,15 +171,9 @@ def health() -> dict[str, str]:
     return {"status": "ok"}
 
 
-@app.get("/api/auth/check")
-def check_auth(owner: str = Depends(user_id)) -> dict[str, bool]:
-    """Validate the UI password without starting a market run."""
-    return {"authenticated": bool(owner)}
-
-
 @app.get("/api/config")
-def public_config(owner: str = Depends(user_id)) -> dict[str, bool]:
-    """Expose the non-secret intake switch after the UI has authenticated."""
+def public_config() -> dict[str, bool]:
+    """Expose the non-secret intake switch to the public browser UI."""
     return {"browser_intake": browser_intake_enabled()}
 
 

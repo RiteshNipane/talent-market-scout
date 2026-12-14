@@ -12,34 +12,16 @@ def client() -> TestClient:
     return TestClient(web_api.app)
 
 
-def test_auth_check_requires_the_configured_password(monkeypatch) -> None:
-    monkeypatch.setenv("SCOUT_UI_PASSWORD", "safe-test-password")
-
+def test_hosted_ui_and_config_are_public() -> None:
     assert client().get("/api/health").json() == {"status": "ok"}
     assert "Talent Market Scout" in client().get("/").text
-    assert client().get("/api/auth/check").status_code == 401
-    assert client().get("/api/auth/check", auth=("scout", "wrong-password")).status_code == 401
-    response = client().get("/api/auth/check", auth=("scout", "safe-test-password"))
-
-    assert response.status_code == 200
-    assert response.json() == {"authenticated": True}
+    assert client().get("/api/auth/check").status_code == 404
 
 
-def test_auth_check_reports_unconfigured_hosted_password(monkeypatch) -> None:
-    monkeypatch.delenv("SCOUT_UI_PASSWORD", raising=False)
-
-    response = client().get("/api/auth/check", auth=("scout", "unused"))
-
-    assert response.status_code == 503
-    assert response.json() == {"detail": "Hosted access password is not configured."}
-
-
-def test_config_exposes_browser_intake_only_after_authentication(monkeypatch) -> None:
-    monkeypatch.setenv("SCOUT_UI_PASSWORD", "safe-test-password")
+def test_public_config_exposes_browser_intake(monkeypatch) -> None:
     monkeypatch.setenv("BROWSER_INTAKE", "1")
 
-    assert client().get("/api/config").status_code == 401
-    response = client().get("/api/config", auth=("scout", "safe-test-password"))
+    response = client().get("/api/config")
 
     assert response.status_code == 200
     assert response.json() == {"browser_intake": True}
@@ -57,23 +39,27 @@ def test_server_intake_is_default_and_browser_failure_notice_is_visible(monkeypa
     assert "let browserIntakeEnabled = false;" in source
     assert "Browser intake failed. Continuing with server-side intake" in source
     assert "let payload = { request };" in source
+    assert "Enter your password" not in source
+    assert "authHeaders" not in source
 
 
-def test_start_requires_authentication_before_building_graph(monkeypatch) -> None:
-    monkeypatch.setenv("SCOUT_UI_PASSWORD", "safe-test-password")
+def test_start_reaches_graph_without_password(monkeypatch) -> None:
+    called = False
 
     def should_not_build_graph():
-        raise AssertionError("unauthenticated requests must not initialize providers")
+        nonlocal called
+        called = True
+        raise ValueError("Missing a model configuration.")
 
     monkeypatch.setattr(web_api, "graph", should_not_build_graph)
     response = client().post("/api/runs", json={"request": "Data Analyst in Boston"})
 
-    assert response.status_code == 401
+    assert response.status_code == 503
+    assert response.json() == {"detail": "Missing a model configuration."}
+    assert called
 
 
 def test_start_returns_a_readable_configuration_error(monkeypatch) -> None:
-    monkeypatch.setenv("SCOUT_UI_PASSWORD", "safe-test-password")
-
     def missing_model_configuration():
         raise ValueError("Missing a model configuration.")
 
@@ -81,15 +67,13 @@ def test_start_returns_a_readable_configuration_error(monkeypatch) -> None:
     response = client().post(
         "/api/runs",
         json={"request": "Engineer in Mumbai, India"},
-        auth=("scout", "safe-test-password"),
     )
 
     assert response.status_code == 503
     assert response.json() == {"detail": "Missing a model configuration."}
 
 
-def test_stream_reports_pause_and_limits_run_to_authenticated_owner(monkeypatch) -> None:
-    monkeypatch.setenv("SCOUT_UI_PASSWORD", "safe-test-password")
+def test_stream_reports_pause_for_public_owner(monkeypatch) -> None:
     monkeypatch.setenv("SCOUT_USER_ID", "owner")
     plan = {
         "title_variants": ["Data Analyst"],
@@ -117,7 +101,6 @@ def test_stream_reports_pause_and_limits_run_to_authenticated_owner(monkeypatch)
     response = client().post(
         "/api/runs",
         json={"request": "Data Analyst in Boston"},
-        auth=("scout", "safe-test-password"),
     )
 
     assert response.status_code == 200
@@ -127,7 +110,6 @@ def test_stream_reports_pause_and_limits_run_to_authenticated_owner(monkeypatch)
 
 
 def test_run_state_is_not_visible_to_another_owner(monkeypatch) -> None:
-    monkeypatch.setenv("SCOUT_UI_PASSWORD", "safe-test-password")
     monkeypatch.setenv("SCOUT_USER_ID", "owner")
 
     class FakeGraph:
@@ -135,13 +117,12 @@ def test_run_state_is_not_visible_to_another_owner(monkeypatch) -> None:
             return SimpleNamespace(values={"user_id": "someone-else"}, interrupts=[])
 
     monkeypatch.setattr(web_api, "graph", lambda: FakeGraph())
-    response = client().get("/api/runs/private-thread", auth=("scout", "safe-test-password"))
+    response = client().get("/api/runs/private-thread")
 
     assert response.status_code == 404
 
 
 def test_resume_rejects_an_invalid_edited_plan_before_graph_resume(monkeypatch) -> None:
-    monkeypatch.setenv("SCOUT_UI_PASSWORD", "safe-test-password")
     monkeypatch.setenv("SCOUT_USER_ID", "owner")
     plan = {
         "title_variants": ["Data Analyst"],
@@ -171,7 +152,6 @@ def test_resume_rejects_an_invalid_edited_plan_before_graph_resume(monkeypatch) 
     response = client().post(
         "/api/runs/private-thread/resume",
         json={"edits": {"min_relevant": 30, "target_postings": 20}},
-        auth=("scout", "safe-test-password"),
     )
 
     assert response.status_code == 422

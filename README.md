@@ -8,7 +8,7 @@
 
 Talent Market Scout turns a hiring request into an evidence-backed view of advertised job demand. It clarifies the role and geography, proposes a bounded search plan, waits for approval in interactive UIs, fetches and deduplicates job postings, analyzes evidence in parallel, computes market statistics in Python, and produces a report with traceable posting IDs.
 
-The project includes a CLI, a local Streamlit interface, and a password-protected FastAPI web UI for Vercel. Requests are plain text; PDF upload and extraction are not part of the current app.
+The project includes a CLI, a local Streamlit interface, and a public FastAPI web UI for Vercel. Anyone can start a hosted search, so live usage is subject to provider quotas. Hosted sessions are anonymous; do not submit confidential hiring details. Requests are plain text; PDF upload and extraction are not part of the current app.
 
 ## Quick start
 
@@ -46,7 +46,7 @@ The CLI writes `brief.md`, `brief.json`, and `run_log.md` under `runs/<run_id>/`
 | Resilience | Retries temporary provider throttling, asks once for corrected structured output, then tries the next configured model provider. A deterministic report is available if the brief-writing model fails. |
 | Reports and audit | Produces a Markdown brief and JSON data with evidence IDs, run assumptions, source attempts, cache activity, and per-node model/token usage. |
 | Long-term preference | LangGraph Store remembers a user's report currency across runs. Local runs use SQLite; hosted runs use PostgreSQL. |
-| Interfaces | The CLI and Streamlit app are available locally. The minimal hosted web UI has a dark default theme, a short animated loading mark, a fixed request panel, a scrollable report panel, live progress, clarification, plan approval, and report downloads. Hosted setup is in [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md). |
+| Interfaces | The CLI and Streamlit app are available locally. The public hosted web UI has a dark default theme, a short animated loading mark, a fixed request panel, a scrollable report panel, live progress, clarification, plan approval, and report downloads. Anyone can start a live run, subject to provider quotas. Hosted setup is in [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md). |
 | Optional local intake | `BROWSER_INTAKE=1` enables WebLLM for browser-side parsing in a supported browser. The rest of the workflow still uses configured server models and job APIs. On browser model or inference failure, the UI shows a notice and falls back to server intake. |
 
 ### Workflow
@@ -178,7 +178,7 @@ Temporary model quota failures receive a bounded retry. Schema or domain validat
 
 ## Deployment and project guides
 
-- [Deployment guide](docs/DEPLOYMENT.md): Vercel environment variables, password protection, WebLLM build, PostgreSQL storage, and durable pause/resume.
+- [Deployment guide](docs/DEPLOYMENT.md): Vercel environment variables, public-access trade-offs, WebLLM build, PostgreSQL storage, and durable pause/resume.
 - [Generated graph source](docs/graph.mmd): Mermaid source for the LangGraph node diagram shown above.
 - [Design write-up](WRITEUP.md): architecture choices and observed failures.
 - [Demo script](DEMO_SCRIPT.md): timed walkthrough.

@@ -1,5 +1,4 @@
 import json
-import hmac
 import os
 from dotenv import load_dotenv
 import sys
@@ -43,25 +42,11 @@ def advance(command: Command | dict) -> None:
     st.rerun()
 
 
-def authorized() -> bool:
-    """Require a password on a hosted instance before a graph can spend quota."""
-    load_dotenv(ROOT / ".env")
-    password = os.getenv("SCOUT_UI_PASSWORD", "")
-    if not password:
-        if os.getenv("SCOUT_HOSTED") == "1":
-            st.error("Set SCOUT_UI_PASSWORD in the host environment.")
-            return False
-        return True
-    supplied = st.text_input("Access password", type="password")
-    return hmac.compare_digest(password.encode(), supplied.encode())
-
-
 def main() -> None:
     """Render intake, review, or results from the current graph snapshot."""
     st.set_page_config(page_title="Talent Market Scout")
     st.title("Talent Market Scout")
-    if not authorized():
-        return
+    load_dotenv(ROOT / ".env")
     user_id = os.getenv("SCOUT_USER_ID", "web")
     try:
         store = get_preference_store()
