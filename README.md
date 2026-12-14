@@ -2,9 +2,11 @@
 
 ![Talent Market Scout LangGraph state graph](docs/stategraph.png)
 
-Talent Market Scout turns a role and location into an evidence-backed hiring brief. A typed LangGraph workflow clarifies the request, proposes a bounded search plan, fetches postings, deduplicates them, analyzes snippets, computes market numbers in Python, and writes a report. Each reported insight links back to posting IDs.
+Talent Market Scout turns a hiring request into an evidence-backed view of advertised job demand. It clarifies the role and geography, proposes a bounded search plan, waits for approval in interactive UIs, fetches and deduplicates job postings, analyzes evidence in parallel, computes market statistics in Python, and produces a report with traceable posting IDs.
 
-## Five-command setup
+The project includes a CLI, a local Streamlit interface, and a password-protected FastAPI web UI for Vercel. Requests are plain text; PDF upload and extraction are not part of the current app.
+
+## Quick start
 
 In PowerShell, replace `<repository>` with the Git URL or local clone source:
 
@@ -16,124 +18,192 @@ Copy-Item .env.example .env
 .\.venv\Scripts\python.exe -m talent_scout --offline "Data Analyst, Bangalore"
 ```
 
-That last command exercises the offline graph using local fixture/cache evidence; it does not need model or jobs credentials. On macOS/Linux, use `.venv/bin/python` and `cp .env.example .env`.
+The offline command uses a local fixture or matching cached postings with a scripted model. It does not call model or job-search APIs. On macOS/Linux, use `.venv/bin/python` and `cp .env.example .env`.
 
-Run the offline checks with `\.venv\Scripts\python.exe -m pytest -q`, `\.venv\Scripts\python.exe -m ruff check .`, `\.venv\Scripts\python.exe -m black --check .`, and `\.venv\Scripts\python.exe scripts/check_secrets.py`. On Linux/macOS, replace the executable with `.venv/bin/python`.
-
-## Run the CLI or UI
-
-For live runs, set `GEMINI_API_KEY` and `JOOBLE_INDIA_API_KEY` in `.env`. Optional `GROQ_API_KEY` provides a model fallback; optional `ADZUNA_APP_ID` and `ADZUNA_APP_KEY` provide a jobs fallback. The CLI writes JSON, Markdown and a fetch log under `runs/<thread_id>/`:
+For live runs, add `GEMINI_API_KEY` and `JOOBLE_INDIA_API_KEY` to `.env`. `GROQ_API_KEY` enables a model fallback; `ADZUNA_APP_ID` and `ADZUNA_APP_KEY` enable the secondary job source. Never commit `.env` or share the local `.cache` directory.
 
 ```powershell
 .\.venv\Scripts\python.exe -m talent_scout "Data analyst in Bangalore, India"
 .\.venv\Scripts\python.exe -m streamlit run app/streamlit_app.py
 ```
 
-Add `--offline` to the CLI, or set `OFFLINE=1`, to use matching disk-cache pages and local fixtures without remote calls. The UI reports node progress, presents clarification and plan-review forms, and offers report downloads. Hosted setup is documented in [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
+The CLI writes `brief.md`, `brief.json`, and `run_log.md` under `runs/<run_id>/`. Add `--offline` to replay local evidence, `--dev` to limit analysis to 60 postings, or `--no-cache` to bypass the model-response cache. The settings and credentials are listed in [`.env.example`](.env.example).
 
-Currency preference persists across local runs. Hosted storage, durable pauses and deployment settings are described in [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
+## Features
 
-### Vercel web app
+| Area | What the app does |
+|---|---|
+| Intake | Parses a role, location, seniority, work mode, and currency. A specific role in a recognized Indian city can use a deterministic fast path; other requests use the configured server model by default. |
+| Clarification | Runs server-side scope checks after every parser, including optional browser intake. It asks targeted follow-up questions for broad roles or unclear/unsupported locations, with at most two clarification rounds. |
+| Search planning | Suggests up to five related titles and a date window, radius, target, and minimum evidence count. The web and Streamlit UIs pause so the user can edit and approve the plan before search. The CLI continues without this approval pause by default. |
+| Job data | Routes India searches to Jooble, with Adzuna as an optional fallback. Source-specific page caches preserve existing Adzuna cache entries. |
+| Evidence analysis | Deduplicates source-prefixed posting IDs, filters likely title matches, extracts relevant skills, seniority, work mode, and explicitly listed salary details, then computes statistics in Python. |
+| Parallel graph work | Uses LangGraph `Send` to analyze batches of up to 40 postings in parallel, then rejoins results before calculating the report. |
+| Resilience | Retries temporary provider throttling, asks once for corrected structured output, then tries the next configured model provider. A deterministic report is available if the brief-writing model fails. |
+| Reports and audit | Produces a Markdown brief and JSON data with evidence IDs, run assumptions, source attempts, cache activity, and per-node model/token usage. |
+| Long-term preference | LangGraph Store remembers a user's report currency across runs. Local runs use SQLite; hosted runs use PostgreSQL. |
+| Interfaces | The CLI and Streamlit app are available locally. The minimal hosted web UI has a dark default theme, a short animated loading mark, a fixed request panel, a scrollable report panel, live progress, clarification, plan approval, and report downloads. Hosted setup is in [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md). |
+| Optional local intake | `BROWSER_INTAKE=1` enables WebLLM for browser-side parsing in a supported browser. The rest of the workflow still uses configured server models and job APIs. On browser model or inference failure, the UI shows a notice and falls back to server intake. |
 
-The separate `api/main.py` FastAPI entrypoint serves the minimal browser UI in `frontend/`; the Streamlit app remains available for local use. Deployment configuration and browser intake details are in [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md). Intake is plain text. The graph uses server-side intake by default; WebLLM is optional through `BROWSER_INTAKE=1` and falls back to server intake if browser inference fails. Server-side ambiguity checks always run before search.
-
-### Keeping API usage low
-
-The defaults avoid repeat model work and bound each run. Disable a cache or filter when debugging, and treat saved model outputs as snapshots of the prompt and source evidence that created them.
-
-- **Model response cache:** `LLM_CACHE=1` saves successful outputs in `.cache/llm_responses.sqlite3`, keyed by node, provider, model, prompt version and input. Use `LLM_CACHE=0` or `--no-cache` to bypass it. A cached answer can become stale; bump the node version in `talent_scout/prompts.py` when its prompt contract changes.
-- **Intake rules:** A specific role plus a known Indian city skips the intake model and logs `intake: rules`. Broad titles and unclear requests still use the model and log `intake: llm`; deterministic ambiguity guards run either way.
-- **Posting analysis cache:** `ANALYSIS_CACHE=1` reuses validated facts by posting ID, target role and analysis prompt version. Set both `ANALYSIS_CACHE=0` and `LLM_CACHE=0` to force fresh analysis. Saved facts can age as listings change, so disable both when a fresh analysis is needed.
-- **Shorter evidence:** `SNIPPET_MAX_CHARS=500` bounds each description sent for extraction. This reduces input tokens but can omit a useful detail that appears later in a long listing.
-- **Title pre-filter:** `ANALYZE_ONLY_TITLE_MATCHES=1` sends only postings whose title contains the planned title tokens. This saves extraction calls; it can miss relevant jobs with unusual or abbreviated titles. Set it to `0` to disable.
-- **Posting caps:** `MAX_ANALYSED_POSTINGS=500` caps normal runs; `--dev` caps a demo at 60. Batches stay at 40 postings, and each node has a configured output-token limit. The report records how many rows were capped or left unanalysed.
-- **Model tiers:** Intake, planning, fetching and extraction use the smaller configured models. The stronger model is reserved for the final brief, where it turns measured evidence into readable recommendations.
-- **Soft token budget:** `MAX_TOKENS_PER_RUN=0` leaves the guard off. A positive limit stops later fan-out once observed usage reaches the limit, marks the brief as thin and skips the writer call. Already dispatched parallel batches can finish after the limit is crossed.
-- **Usage audit:** Every `run_log.md` and CLI summary includes calls, input/output tokens, cache hits and provider/model grouped by node. `run_notes` also reports cache hits for each node.
-
-## Graph and state
-
-The diagram is generated by `\.venv\Scripts\python.exe -m scripts.export_graph` and saved in [docs/graph.mmd](docs/graph.mmd).
+### Workflow
 
 ```mermaid
-graph TD
-    start([start]) --> intake
-    intake -->|missing details| clarify
-    clarify --> intake
-    intake -->|ready| plan_search --> approve_plan
-    approve_plan --> fetch_agent
-    fetch_agent -. tool call .-> fetch_tools[search_jobs]
-    fetch_tools --> fetch_agent
-    fetch_agent --> normalize_dedupe
-    normalize_dedupe -->|thin results| broaden_query --> fetch_agent
-    normalize_dedupe -->|enough results| analyze_batch
-    analyze_batch --> aggregate --> write_brief --> done([end])
+flowchart TD
+    A[Plain-text hiring request] --> B{Intake path}
+    B -->|Specific role + recognized India city| C[Deterministic intake rules]
+    B -->|Default| D[Server-side intake model]
+    B -->|Opt-in hosted browser intake| E[WebLLM in browser]
+    E -->|Load or inference failure| D
+    C --> F[Server-side ambiguity and country guards]
+    D --> F
+    E --> F
+    F -->|Needs details| G[Clarification interrupt]
+    G --> B
+    F -->|Ready| H[Create search plan]
+    H --> I{Plan approval enabled?}
+    I -->|Interactive UI| J[User edits or approves]
+    I -->|CLI default| K[Continue with proposed plan]
+    J --> L[Fetch agent]
+    K --> L
+    L --> M[search_jobs tool]
+    M -->|More bounded page calls| L
+    L --> N[Normalize, deduplicate, and title-check]
+    N -->|Below minimum and retries remain| O[Widen search]
+    O --> L
+    N -->|No postings or token guard reached| P[Aggregate available evidence]
+    N -->|Evidence ready| Q[Cap and split into batches of 40]
+    Q --> R[Parallel analyze_batch workers via Send]
+    R --> P
+    P --> S[Compute metrics and evidence ledger]
+    S --> T[Write validated brief or deterministic fallback]
+    T --> U[Markdown, JSON, and run log]
 ```
 
-The typed state carries the parsed request, search plan, postings, fetch log, extraction results and report. Clarification and plan review checkpoint the graph. The CLI and UI resume using the same thread ID. Programmatic callers use the same config when resuming:
+The compiled graph and generated image show the LangGraph node topology. The approval node is in the graph but only pauses when the caller enables approval; the hosted and Streamlit UIs do this, while the CLI does not by default. A run uses a thread ID so the graph can resume after clarification or plan approval. The graph's typed `ScoutState` carries parsed scope, questions and answers, the current plan, fetched postings, audit records, analyses, market statistics, report, and model usage receipts.
 
-```python
-config = {"configurable": {"thread_id": "request-123"}}
-paused = graph.invoke({"raw_request": "Engineer, India"}, config)
-result = graph.invoke(Command(resume=["AI/ML engineer", "Mumbai"]), config)
-```
+The fetch agent can make bounded calls to the single `search_jobs` tool. The tool gives the model a short summary and keeps full postings in its artifact for the graph. Search widening is limited to two rounds. Once results are deduplicated and title-checked, the graph dispatches up to 500 postings in batches of 40, with at most three model calls running concurrently. Aggregation rejoins analyses by posting ID.
 
-An interrupted node starts again from its first line when resumed. Keep side effects after `interrupt()` so a retry does not repeat them. The model selects a planned title and page; the single `search_jobs` tool returns a compact message to the model and full posting rows in the tool artifact. Analysis workers process named batches in parallel, while aggregation rejoins by posting ID.
+### Web and local intake behavior
 
-## Job-source routing and budgets
+Server-side intake is the default. `BROWSER_INTAKE=1` is an opt-in for the hosted browser UI: WebLLM downloads and caches the Qwen3 1.7B quantized model in the browser and requires WebGPU plus HTTPS or localhost. If it cannot load or return a valid parse, the UI reports the fallback and sends the original request or clarification answers to server intake. Regardless of parser, deterministic server-side ambiguity and country checks run before a job search. Browser-local intake only replaces the intake parse; it does not make planning, search, analysis, or report writing local.
 
-The current product is scoped to India. A request for another country asks for an Indian location and does not search until the request is in scope. `JOBS_SOURCE=auto` checks the matching disk cache first, then searches Jooble India; a failed or empty Jooble result falls back to Adzuna. `JOBS_SOURCE=adzuna` selects Adzuna for India. `JOBS_SOURCE=jooble` prefers Jooble and keeps Adzuna as fallback. Both adapters use source-specific cache keys, so existing Adzuna cache entries remain available. `OFFLINE=1` or `--offline` uses cache and fixtures only.
+The supported market is India. Requests for another country are clarified or stopped before a job source is called. The request accepts plain text only; PDF extraction is not implemented. Hosted request text is limited to 20,000 characters.
+
+## Job-source routing and limits
+
+The current product is scoped to India. `JOBS_SOURCE=auto` checks a matching page cache first, then searches Jooble India; an empty or failed Jooble result can fall back to Adzuna. `JOBS_SOURCE=jooble` prefers Jooble with Adzuna fallback. `JOBS_SOURCE=adzuna` selects Adzuna. Both adapters use source-specific cache keys.
 
 | Setting | Purpose |
 |---|---|
 | `JOOBLE_INDIA_API_KEY` | India-scoped Jooble credential. |
 | `ADZUNA_APP_ID`, `ADZUNA_APP_KEY` | Optional Adzuna fallback credentials. |
-| `JOBS_SOURCE` | `auto`, `jooble` or `adzuna`; defaults to `auto`. |
-| `OFFLINE` | `1` disables remote model and job-source calls and enables local replay. |
-| `ADZUNA_CALL_LIMIT` | Workspace Adzuna evaluation ceiling, from 0 to 25. Retries count as calls. |
-| `MAX_LIVE_CALLS_PER_RUN` | Ten HTTP attempts per source and graph thread, including retries. |
-| `ADZUNA_PER_MINUTE` | Five Adzuna HTTP attempts per rolling minute across this workspace. |
+| `JOBS_SOURCE` | `auto`, `jooble`, or `adzuna`; defaults to `auto`. |
+| `OFFLINE=1` or `--offline` | Prevents live model and jobs API requests; uses local fixtures and cache pages. Offline replay may use old cached postings. |
+| `ADZUNA_CALL_LIMIT` | Local Adzuna evaluation ceiling, up to 25 calls. Retries count against it. |
+| `ADZUNA_PER_MINUTE` | Local ceiling of five Adzuna HTTP attempts per rolling minute. |
+| `MAX_LIVE_CALLS_PER_RUN` | Up to ten HTTP attempts per source and graph thread, including retries. |
 
-Bangalore used five Jooble calls because the approved search plan had five title variants and requested one page per variant. The ten-call per-run ceiling leaves room for retries and a source fallback. The Jooble documentation currently lists a free limit of 100 requests per key, per country, per day, resetting at midnight UTC; check the portal for changes and usage made elsewhere. Adzuna's 25-call counter is local to this workspace, so consult its dashboard for external usage. Jooble keys are country-scoped; use an India-issued key from the India portal. See [Jooble's REST API documentation](https://help.jooble.org/en/support/solutions/articles/60001448238-rest-api-documentation).
+The Jooble request quota and portal rules can change; check the [Jooble REST API documentation](https://help.jooble.org/en/support/solutions/articles/60001448238-rest-api-documentation) and your portal before live runs. Jooble keys are country-scoped. The Adzuna evaluation counter is local to this workspace and does not include calls made elsewhere. Each fetch attempt is sanitized and recorded with source, outcome, status, result count, fallback reason, and duration; keys and credential-bearing URLs are removed from the audit output.
 
-Each fetch attempt is recorded with source, credential label, outcome, HTTP status, result count, fallback reason and duration. Keys and full URLs are scrubbed before the audit log is persisted. Failed sample exports are labeled `INCOMPLETE` and retain sanitized attempt details.
+## Keeping model usage low
 
-## How the numbers are computed
+Defaults reduce repeated work and bound each run. These tradeoffs affect freshness and coverage, so the report includes counts and run notes where applicable.
+
+| Saving | Default behavior | Tradeoff and refresh behavior |
+|---|---|---|
+| Model-response cache | `LLM_CACHE=1`; SQLite at `.cache/llm_responses.sqlite3`. Keys include node, provider, model name, prompt version, and exact normalized input. Only successful outputs are saved. | There is no time-to-live. Results stay until the database is removed. A provider can change behavior behind the same model name and still return the old cached answer. `LLM_CACHE=0` or CLI `--no-cache` bypasses reads and writes; increment the node's prompt version to make a new key. |
+| Posting-analysis cache | `ANALYSIS_CACHE=1`; SQLite at `.cache/posting_analyses.sqlite3`. Keys include posting ID, normalized target role, and analysis prompt version. | There is no time-to-live and the posting text is not part of the key. If a job changes but keeps its ID, saved extracted facts can be stale. Set `ANALYSIS_CACHE=0` to re-analyze; changing this flag does not clear old records. |
+| Job-page cache | Matching source/country/query pages are reused before live calls. Live pages default to a 12-hour freshness window (`CACHE_HOURS`). | Normal live mode refreshes expired pages. Offline mode can replay old pages without expiry, so offline results are historical evidence, not current openings. |
+| Deterministic intake fast path | A specific role plus a recognized Indian city skips the intake LLM call. Broad titles such as "engineer" still use model intake and clarification guards. | Only a small set of literal role/city patterns qualify; this is a conservative shortcut and not a general natural-language parser. |
+| Snippet trimming | Only the first `SNIPPET_MAX_CHARS=500` description characters are sent for each posting analysis. | Skills or terms appearing later in a long description can be missed. Set a larger value if more context is worth the extra tokens. |
+| Cheap title filter | `ANALYZE_ONLY_TITLE_MATCHES=1` excludes titles that do not contain the planned title tokens before model analysis. | Unusual, abbreviated, or adjacent-role titles can be missed. Set it to `0` to disable this filter. |
+| Posting caps and batching | `MAX_ANALYSED_POSTINGS=500`; `--dev` applies a 60-posting cap. Batches contain 40 rows; three workers can run concurrently. | Rows beyond the cap are not analyzed. The brief records capped/unanalysed counts. The cap may produce a thinner sample than the job source returned. |
+| Model tiers and output limits | Intake, planning, fetch tool use, and posting analysis use the smaller per-node model tier; the brief writer uses the configured writer tier. Every node has a maximum output-token setting. | The writer uses a larger/newer model where configured because it must turn measured results into a coherent report. If model limits are reached, the deterministic report fallback preserves the computed statistics. |
+| Soft run token budget | `MAX_TOKENS_PER_RUN=0` disables the guard. A positive value prevents later analysis fan-out once recorded usage reaches the limit and marks the report thin. | It is a soft limit: batches already dispatched may finish after the threshold is crossed. |
+| Run usage audit | Every `run_log.md` and CLI summary shows per-node/provider calls, input/output tokens, and cache hits. | Cache hits show zero new model tokens. Job API usage is recorded separately in the fetch log. |
+
+The model-response and posting-analysis caches have no age-based cleanup. For a fully fresh re-analysis, set both `LLM_CACHE=0` and `ANALYSIS_CACHE=0` for the run. `--no-cache` only disables the model-response cache; it does not disable posting-analysis reuse. Cache files can contain prompts, model responses, or posting-derived facts, so keep `.cache` private. Hosted cache files may be instance-local and ephemeral; see [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
+
+## What the report measures
+
+The report includes a short summary, four to six supported observations, confidence labels, evidence posting IDs, salary and skills recommendations when available, a demand-side outlook, run notes, and a skills evidence appendix. The JSON also contains market statistics and a per-posting evidence ledger. Reports use Python calculations for the numeric claims; the writer cannot invent or change a number without failing validation.
 
 | Metric | Method |
 |---|---|
-| Posting counts | Fetched rows include page overlap; unique counts use source-prefixed posting IDs. Relevant counts include only successfully analyzed postings that pass the title relevance check. |
-| Pay disclosure | Count listings with a clearly listed salary. Divide by all relevant analyzed postings. Predicted or missing salaries are excluded. |
-| Annual pay | Use the midpoint of stated bounds, or the single stated bound. Convert hourly by 2,080, daily by 260 and monthly by 12. Unclear units, currency mismatches and implausible values are excluded. Apply 1.5×IQR fences only when at least four usable salaries have a positive IQR. Quartiles use linear interpolation. |
-| Skills | Extract explicit mentions from posting titles/snippets, canonicalize aliases and count each skill once per posting. Percentages use all relevant postings as the denominator, including postings with no detected skills. |
-| Recency and employers | Median age uses dated relevant postings; employer concentration uses all relevant postings, including anonymous employers in the denominator. |
+| Counts and relevance | Raw fetched counts include page overlap. Unique rows use source-prefixed posting IDs and conservative fuzzy duplicate checks within known employer/location groups. Relevance requires title matching and a successful analysis. |
+| Listed pay | Only clearly disclosed pay contributes; predicted or missing salary is excluded. Salary periods are normalized to annual equivalents using 2,080 hours, 260 workdays, or 12 months. Unsupported periods, incompatible currencies, and implausible values are excluded. |
+| Salary band | Uses annualized, comparable listed salaries. With at least four usable salaries and a positive interquartile range, values beyond 1.5 x IQR are omitted. Quartiles use linear interpolation. |
+| Currency | A saved preference can select INR, USD, GBP, or EUR for reports. Conversions use fixed illustrative rates in `talent_scout/config.py`, not live foreign-exchange rates. |
+| Skills | Explicit skills from analyzed titles/snippets are canonicalized and counted once per relevant posting. Shares use all relevant postings as the denominator. The appendix lists up to 15 skills. |
+| Recency and employers | Recency uses source dates among relevant postings. Employer concentration uses all relevant postings in its denominator; anonymous employers remain in the denominator. |
+| Confidence | A reporting heuristic uses sample size, evidence coverage, and thin-data status. Low: fewer than 10 supporting rows or less than 30% coverage. High: at least 30 rows, at least 60% coverage, and non-thin data. Thin data caps confidence at Medium. |
+| Hiring outlook | A deterministic demand-side heuristic combines posting volume, employer counts/concentration, skill breadth, and seniority. It is not a forecast of candidate supply or time-to-hire. |
 
-`market_stats.ledger` preserves relevant IDs, employers, dates, salary bounds, currency and period hints, annualized pay status, and distinct skills. Each sample `brief.json` also contains minimal `source_postings` (including the 160-character snippet prefix used by dedupe) and the fetched page ID lists. `\.venv\Scripts\python.exe -m scripts.trace_numbers samples/clear_data-analyst-bangalore/brief.json samples/ambiguous_engineer-india/brief.json` recomputes fetched, fuzzy-unique and title-match counts from those saved records, then verifies the analyzed/relevant ID lists, pay, disclosure and skills against the ledger. It prints supporting IDs and exits nonzero on a mismatch. It does not rerun the model's relevance or extraction decisions.
+`brief.json` contains the market-stat ledger and source posting evidence needed to audit counts. `scripts/trace_numbers.py` can recompute reported figures from saved sample reports; it does not rerun the model's relevance or extraction decisions.
 
-Confidence is a reporting heuristic. Low means fewer than 10 supporting records or under 30% coverage. High requires at least 30 records, 60% coverage and a non-thin search; otherwise a qualifying result is Medium. Thin data caps High at Medium. The hiring outlook is a deterministic demand-side proxy based on volume, employers, concentration, skill breadth and seniority. It does not measure candidate supply or time to hire.
+## Caches and freshness at a glance
 
-## Models and known limitations
+| Cache | Default expiry | What may go stale |
+|---|---|---|
+| Job search pages | 12 hours in live mode; offline mode can accept older pages | Job availability, listing details, salaries, and source dates. |
+| LLM responses | No time-based expiry | Any cached node output if source text, model behavior, or business context changes without the cache key changing. |
+| Posting analyses | No time-based expiry | Extracted relevance, skills, seniority, work mode, or pay if a listing changes under the same ID. |
+| Currency preference | No time-based expiry | The last saved display-currency choice, until the user changes it or the store is cleared. |
 
-Gemini is first in the default chain, with Groq as fallback. Gemini defaults use Flash-Lite models for intake, search tool use and extraction; the brief writer uses Flash-Lite as well. A smoke run returned HTTP 400 (`OpenAIInvalidRequestError`) for NVIDIA's OpenAI-compatible endpoint on structured calls. The response body did not identify the rejected field, so NVIDIA is excluded from the default chain. Set `SCOUT_ENABLE_NVIDIA=1` to opt in when retesting; this does not guarantee compatibility.
+Cache entries are local to the configured database/path. They are not shared automatically between developers, machines, or hosted instances. Prompt version changes invalidate LLM and analysis entries logically by using new keys, but do not remove old rows from disk.
 
-Descriptions are snippets, so skill and seniority extraction can miss context. Many ads omit salary; the pay band may contain very few observations. Jooble can return loose or repeated matches; title checks and fuzzy deduplication are heuristics and may miss or merge postings. Coverage is currently India-only, and archived samples reflect the search run recorded in their logs rather than current openings. The outlook describes advertised employer demand, not the full labor market.
+## Models and reliability
 
-## Archived India examples
+Gemini is first in the default provider chain and Groq is the fallback. The defaults use `gemini-3.1-flash-lite` for intake, plan search, fetch-agent tool use, and posting analysis, and `gemini-3.5-flash-lite` for brief writing. Groq defaults use `openai/gpt-oss-20b` for the smaller nodes and `openai/gpt-oss-120b` for writing. Model names can be overridden per node in `.env`.
 
-The `samples/` folder contains two live Jooble-sourced reports captured on 13 December 2026, with sanitized per-page fetch logs:
+Temporary model quota failures receive a bounded retry. Schema or domain validation failure gets one correction attempt, after which the next configured provider is tried. If every writer provider fails, the report uses a deterministic brief built from computed facts. NVIDIA is disabled by default; an earlier smoke test returned HTTP 400 for structured requests, so enabling `SCOUT_ENABLE_NVIDIA=1` is experimental and may fail.
 
-- Data analyst, Bangalore: 150 fetched, 103 unique, 61 relevant and 2 disclosed salaries.
-- AI/ML engineer, Mumbai: 150 fetched, 123 unique, 44 relevant and 2 disclosed salaries.
+## Known limitations
 
-These are dated examples, not fresh search results. Each sample's `run_log.md` shows the source, live-call count, cache hits and remaining local budget. Run `\.venv\Scripts\python.exe -m scripts.trace_numbers <path-to-brief.json>` to audit the reported values against its ledger.
+- **India only:** only an India market and India-scoped Jooble credential are supported. Unsupported countries do not trigger a jobs search.
+- **Text only:** there is no JD PDF upload, OCR, or document extraction path. Long web requests are capped at 20,000 characters.
+- **Advertised demand only:** job-board listings are a sample of advertised employer demand, not the full labor market, candidate supply, or hiring time.
+- **Snippet-based extraction:** salary, skills, seniority, and work mode can be missed when relevant details are absent from the provider snippet or lie beyond the configured snippet limit.
+- **Search and dedupe heuristics:** title-token relevance can exclude unusual titles. Fuzzy duplicate checks can miss duplicates or merge near-identical postings from the same employer and location.
+- **Sparse salary disclosure:** many postings omit pay; bands can be based on few or zero comparable salaries. Reported annualization and fixed currency rates are assumptions, not employer-confirmed total compensation or current FX quotes.
+- **Cache freshness:** LLM and posting-analysis caches never expire automatically. Job-page cache data can also be old in offline mode. Disable caches or clear the relevant SQLite files when fresh evidence is required.
+- **Hosted persistence:** Vercel's local filesystem is ephemeral. Durable user preferences and graph pauses require PostgreSQL. SQLite caches configured under `/tmp` may be instance-local and disappear when the instance is recycled.
+- **Model/provider availability:** quotas, model names, output formats, and provider service behavior can change. Provider fallback helps with some failures but does not guarantee every run succeeds.
 
-## Assessment and commands
+## Deployment and project guides
 
-- `\.venv\Scripts\python.exe -m pytest -q` runs the offline suite; mocked transports prevent jobs or model API calls.
-- `\.venv\Scripts\python.exe -m ruff check .` and `\.venv\Scripts\python.exe -m black --check .` check style.
-- `\.venv\Scripts\python.exe scripts/check_secrets.py` scans staged and non-ignored files; add `--history` to scan commit patches too.
-- `\.venv\Scripts\python.exe -m scripts.export_graph` regenerates the graph diagram.
-- `\.venv\Scripts\python.exe -m scripts.run_sample clear_data-analyst-bangalore` and `\.venv\Scripts\python.exe -m scripts.run_sample ambiguous_engineer-india` generate new live samples; each uses five Jooble page calls. Check current quotas first.
-- `\.venv\Scripts\python.exe -m scripts.smoke_test_models` checks configured model providers; NVIDIA is skipped unless explicitly enabled.
+- [Deployment guide](docs/DEPLOYMENT.md): Vercel environment variables, password protection, WebLLM build, PostgreSQL storage, and durable pause/resume.
+- [Generated graph source](docs/graph.mmd): Mermaid source for the LangGraph node diagram shown above.
+- [Design write-up](WRITEUP.md): architecture choices and observed failures.
+- [Demo script](DEMO_SCRIPT.md): timed walkthrough.
+- [`INTERVIEW_PREP.md`](INTERVIEW_PREP.md) is a local rehearsal checklist and is intentionally gitignored.
 
-See [WRITEUP.md](WRITEUP.md) for the design and observed failures, and [DEMO_SCRIPT.md](DEMO_SCRIPT.md) for a timed walkthrough. [INTERVIEW_PREP.md](INTERVIEW_PREP.md) is a local rehearsal checklist and is intentionally gitignored.
+## Archived examples
+
+The `samples/` directory contains sanitized Jooble runs captured on 13 December 2026: a Data Analyst search in Bangalore (150 fetched, 103 unique, 61 relevant, 2 disclosed salaries) and an AI/ML Engineer search in Mumbai (150 fetched, 123 unique, 44 relevant, 2 disclosed salaries). These are historical examples, not current openings. Their run logs include source attempts and model usage; use `scripts.trace_numbers` to audit saved figures against the recorded evidence.
+
+## Commands and verification
+
+```powershell
+# Offline end-to-end replay
+.\.venv\Scripts\python.exe -m talent_scout --offline "Data Analyst, Bangalore"
+
+# Generate fresh live samples (check provider quotas first)
+.\.venv\Scripts\python.exe -m scripts.run_sample clear_data-analyst-bangalore
+.\.venv\Scripts\python.exe -m scripts.run_sample ambiguous_engineer-india
+
+# Verify the offline suite and code style
+.\.venv\Scripts\python.exe -m pytest -q
+.\.venv\Scripts\python.exe -m ruff check .
+.\.venv\Scripts\python.exe -m black --check .
+.\.venv\Scripts\python.exe scripts/check_secrets.py
+
+# Regenerate or audit diagrams and report numbers
+.\.venv\Scripts\python.exe -m scripts.export_graph
+.\.venv\Scripts\python.exe -m scripts.trace_numbers samples/clear_data-analyst-bangalore/brief.json
+
+# Optional live provider smoke test (makes model API calls)
+.\.venv\Scripts\python.exe -m scripts.smoke_test_models
+```
+
+The test suite uses offline fixtures and mocked transports; it does not need live model or job API calls. On Linux/macOS, replace the Windows interpreter path with `.venv/bin/python`.
