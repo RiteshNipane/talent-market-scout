@@ -1,6 +1,6 @@
 # Talent Market Scout
 
-**Live app:** [Talent Market Scout](https://talent-market-scout.vercel.app)
+**Live app:** [Talent Market Scout](talent-market-scout-iota.vercel.app)
 
 ![Talent Market Scout LangGraph state graph](docs/stategraph.png)
 
