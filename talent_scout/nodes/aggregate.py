@@ -2,18 +2,19 @@
 
 from datetime import datetime, timezone
 
-from ..config import COUNTRY_CURRENCY, MAX_ANALYSED
+from ..config import COUNTRY_CURRENCY, analysis_cap, max_tokens_per_run
 from ..evidence import build_ledger
 from ..schemas import MarketStats
 from ..state import ScoutState
 from ..stats.demand import demand, percent
 from ..stats.pay import conversion, pay_band
 from ..stats.skills import skill_counts
+from ..model_usage import cache_hits_by_node, token_total
 
 
 def joined_analyses(state: ScoutState) -> dict[str, dict]:
     """Join only dispatched IDs, accepting both current batches and older flat checkpoints."""
-    allowed = {r["id"] for r in state["relevant"][:MAX_ANALYSED]}
+    allowed = {r["id"] for r in state["relevant"][: analysis_cap()]}
     result = {}
     for batch in state["batch_analyses"]:
         for row in batch.get("results", [batch]):
@@ -25,6 +26,7 @@ def joined_analyses(state: ScoutState) -> dict[str, dict]:
 def evidence_groups(state: ScoutState, analysed: dict, ledger: list[dict]) -> dict[str, list[str]]:
     """Keep missing extractions separate from the undispatched tail of a capped run."""
     ids = [row["id"] for row in state["relevant"]]
+    cap = analysis_cap()
     return {
         "fetched": [i for page in state.get("fetch_log", []) for i in page.get("posting_ids", [])],
         "unique": list(
@@ -34,8 +36,8 @@ def evidence_groups(state: ScoutState, analysed: dict, ledger: list[dict]) -> di
         ),
         "analysed": list(analysed),
         "relevant": [r["id"] for r in ledger],
-        "unanalysed": [i for i in ids[:MAX_ANALYSED] if i not in analysed],
-        "capped": ids[MAX_ANALYSED:],
+        "unanalysed": [i for i in ids[:cap] if i not in analysed],
+        "capped": ids[cap:],
         "disclosed": [r["id"] for r in ledger if r["reported_pay"]],
         "pay_used": [
             r["id"] for r in ledger if r["annual_pay"] is not None and r["pay_status"] != "outlier"
@@ -57,6 +59,9 @@ def aggregate(state: ScoutState) -> dict:
     skills, breadth = skill_counts(ledger)
     n = len(ledger)
     pages = state.get("fetch_log", [])
+    token_cap = max_tokens_per_run()
+    token_count = token_total(state.get("model_calls", []))
+    token_budget_hit = bool(token_cap and token_count >= token_cap)
     disclosed = len(groups["disclosed"])
     demand_stats = demand(ledger)
     top_three = {name for name, _ in demand_stats["employers"][:3]}
@@ -68,7 +73,10 @@ def aggregate(state: ScoutState) -> dict:
         timestamp=now.isoformat(),
         allowed_titles=plan.get("title_variants", []),
         target=plan["target_postings"],
-        thin=not n or n < plan["min_relevant"] or any(p["error"] for p in pages),
+        thin=not n
+        or n < plan["min_relevant"]
+        or any(p["error"] for p in pages)
+        or token_budget_hit,
         fetched=sum(p["raw"] for p in pages),
         unique=state.get("unique_count", len(state["relevant"])),
         title_matches=len(state["relevant"]),
@@ -94,4 +102,16 @@ def aggregate(state: ScoutState) -> dict:
         notes.append(
             f"{stats.capped} title matches exceeded the cap; {stats.unanalysed} dispatched postings lacked a valid analysis."
         )
+    if len(state["relevant"]) >= analysis_cap():
+        notes.append(f"Analysis cap reached: {analysis_cap()} postings were dispatched.")
+    if token_budget_hit:
+        notes.append(
+            f"Token budget reached ({token_count}/{token_cap}); stopped additional analysis and marked data thin."
+        )
+    cache_hits = cache_hits_by_node(state.get("model_calls", []))
+    notes.append(
+        "Cache hits by node: "
+        + ", ".join(f"{node}={count}" for node, count in cache_hits.items())
+        + "."
+    )
     return {"market_stats": stats.model_dump(), "thin_data": stats.thin, "run_notes": notes}

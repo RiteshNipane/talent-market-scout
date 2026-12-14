@@ -22,7 +22,7 @@ class Stub:
         return RunnableLambda(self.respond)
 
 
-def test_batch_correction_then_fallback_keeps_partial_results() -> None:
+def test_batch_correction_then_fallback_keeps_partial_results(monkeypatch) -> None:
     """A malformed primary gets one correction and a partial secondary remains useful."""
     attempts = []
 
@@ -49,6 +49,7 @@ def test_batch_correction_then_fallback_keeps_partial_results() -> None:
     assert len(rows) == 1 and rows[0]["id"] == "x" and not rows[0]["is_relevant"]
     assert rows[0]["pay_period_hint"] == "unknown" and rows[0]["currency_hint"] is None
     assert "omitted 1" in result["run_notes"][0]
+    monkeypatch.setenv("ANALYSIS_CACHE", "0")
     failed = analyze_batch(
         task, get_model("analyze_batch", schema=BatchAnalysis, providers=providers[:1])
     )

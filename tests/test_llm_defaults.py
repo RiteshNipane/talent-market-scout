@@ -23,6 +23,9 @@ def test_candidates_use_safe_defaults_and_keep_environment_overrides(monkeypatch
     )
 
     intake = llm.candidates("intake")
+    lighter_tiers = {
+        node: llm.candidates(node) for node in ("plan_search", "fetch_agent", "analyze_batch")
+    }
     writing = llm.candidates("write_brief")
 
     assert [(provider, model) for provider, model, _ in intake] == [
@@ -33,3 +36,7 @@ def test_candidates_use_safe_defaults_and_keep_environment_overrides(monkeypatch
         ("gemini", "custom-gemini-model"),
         ("groq", "openai/gpt-oss-120b"),
     ]
+    assert all(
+        [model for _, model, _ in candidates] == ["gemini-3.1-flash-lite", "openai/gpt-oss-20b"]
+        for candidates in lighter_tiers.values()
+    )

@@ -6,6 +6,8 @@ import re
 import time
 from urllib.parse import quote
 
+from ..model_usage import format_token_usage_table
+
 URL = re.compile(r"https?://[^\s\"'<>]+", re.IGNORECASE)
 BEARER = re.compile(r"(?i)\bBearer\s+[^\s,;\"']+")
 SECRET_FIELD = re.compile(
@@ -249,6 +251,7 @@ def format_run_log(
     reasons: list[str] | None = None,
     errors: list[str] | None = None,
     credentials: dict | None = None,
+    model_calls: list[dict] | None = None,
 ) -> str:
     """Build run_log.md with clear status, source/budget summary, attempt table, and JSON."""
     clean_log = sanitize_fetch_log(fetch_log, credentials)
@@ -270,6 +273,7 @@ def format_run_log(
     if errors:
         lines.extend(["", "## Errors", ""])
         lines.extend(f"- {scrub(e, credentials, max_len=240)}" for e in errors)
+    lines.extend(["", "## Model token usage", "", format_token_usage_table(model_calls or [])])
     lines.extend(["", "## Attempts", "", format_attempt_table(clean_log, credentials)])
     lines.extend(
         ["", "## Raw fetch_log", "", "```json", json.dumps(clean_log, indent=2), "```", ""]

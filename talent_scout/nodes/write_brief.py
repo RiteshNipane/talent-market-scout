@@ -4,6 +4,7 @@ from ..brief_facts import baseline
 from ..outlook import signals, suggested_outlook
 from ..prompts import WRITE_BRIEF
 from ..llm import structured
+from ..model_usage import token_total
 from ..render import render
 from ..schemas import MarketBrief, Metadata, RunNotes
 from ..state import ScoutState
@@ -20,16 +21,45 @@ def write_brief(state: ScoutState, config: RunnableConfig, model: Runnable) -> d
         notes.append(
             "Offline rehearsal using a scripted model. Extraction and narrative are fixture outputs."
         )
+    unsupported_market = state["search_plan"]["country"] not in cfg.COUNTRY_CURRENCY
+    token_cap = cfg.max_tokens_per_run()
+    token_budget_hit = bool(token_cap and token_total(state["model_calls"]) >= token_cap)
+    if unsupported_market or token_budget_hit:
+        if token_budget_hit:
+            notes.append(f"Writer skipped at the {token_cap} token soft budget.")
+        if unsupported_market:
+            location = state["parsed_request"].get("location") or "that location"
+            # Avoid spending a writer call to explain a market this application cannot search.
+            truth.summary = (
+                "This scout currently supports India searches. No job search was run for "
+                f"{location}. Try an Indian city such as Mumbai, Pune or Bengaluru."
+            )
+            notes.append("Out-of-scope market; no jobs source was called.")
+        truth.run_notes = report_notes(state, notes)
+        truth.metadata = report_metadata(state, config, [])
+        brief = truth.model_dump()
+        return {
+            "brief": brief,
+            "brief_json": truth.model_dump_json(),
+            "model_calls": [],
+            **render({"brief": brief, "market_stats": stats}),
+        }
     # The writer receives small supporting ID samples and no raw listing text or full ledger.
     indicators = {
-        k: v for k, v in stats.items() if k not in {"ledger", "evidence_ids", "recent_ids"}
+        k: v
+        for k, v in stats.items()
+        if k not in {"timestamp", "ledger", "evidence_ids", "recent_ids"}
     }
     for group in ("evidence_ids", "recent_ids"):
         indicators[group] = {k: ids[:5] for k, ids in stats[group].items()}
+    writer_notes = [note for note in notes if "cache hit" not in note.casefold()]
+    writer_run_notes = report_notes(state, writer_notes).model_dump()
+    # Cache state and quota counters vary across identical runs but do not affect the brief.
+    writer_run_notes.update(cache_hits=0, live_calls=0, calls_remaining={})
     payload = {
         "market_stats": indicators,
         "signals": pack | {"suggested": outlook.model_dump()},
-        "run_notes": report_notes(state, notes).model_dump(),
+        "run_notes": writer_run_notes,
     }
     receipts = []
     try:

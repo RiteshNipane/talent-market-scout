@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 import sqlite3
+from contextlib import closing
 from pathlib import Path
 from typing import Any
 
@@ -17,7 +18,11 @@ from .prompts import PROMPT_VERSIONS
 def _canonical(value: Any) -> Any:
     """Convert model inputs into stable JSON before hashing them."""
     if isinstance(value, BaseMessage):
-        return {"message": message_to_dict(value)}
+        message = message_to_dict(value)
+        # LangChain assigns random IDs and stores tool artifacts/usage that the model never sees.
+        for field in ("id", "artifact", "response_metadata", "usage_metadata"):
+            message["data"].pop(field, None)
+        return {"message": message}
     if isinstance(value, BaseModel):
         return {"model": value.model_dump(mode="json")}
     if isinstance(value, dict):
@@ -56,7 +61,7 @@ def _connect() -> sqlite3.Connection:
 def get_cached(key: str) -> dict | None:
     """Read one successful response, returning none for a cold or unavailable cache."""
     try:
-        with _connect() as db:
+        with closing(_connect()) as db:
             row = db.execute("SELECT value FROM responses WHERE key = ?", (key,)).fetchone()
         return json.loads(row[0]) if row else None
     except (OSError, sqlite3.Error, json.JSONDecodeError):
@@ -66,11 +71,12 @@ def get_cached(key: str) -> dict | None:
 def set_cached(key: str, value: dict) -> None:
     """Persist only completed outputs; cache problems must not fail a model call."""
     try:
-        with _connect() as db:
-            db.execute(
-                "INSERT OR REPLACE INTO responses (key, value) VALUES (?, ?)",
-                (key, json.dumps(value, ensure_ascii=False)),
-            )
+        with closing(_connect()) as db:
+            with db:
+                db.execute(
+                    "INSERT OR REPLACE INTO responses (key, value) VALUES (?, ?)",
+                    (key, json.dumps(value, ensure_ascii=False)),
+                )
     except (OSError, sqlite3.Error, TypeError, ValueError):
         return
 

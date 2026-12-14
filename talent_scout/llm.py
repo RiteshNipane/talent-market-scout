@@ -5,6 +5,7 @@ import logging
 import os
 from collections.abc import Sequence
 from functools import lru_cache, partial
+from uuid import UUID
 from typing import Any
 from threading import BoundedSemaphore
 from contextlib import nullcontext
@@ -13,6 +14,7 @@ from .validation import validate_draft
 from .config import CONCURRENCY, llm_cache_enabled
 
 from dotenv import load_dotenv
+from langchain_core.callbacks import BaseCallbackHandler
 from langchain.chat_models import init_chat_model
 from langchain_core.language_models import BaseChatModel
 from langchain_core.rate_limiters import InMemoryRateLimiter
@@ -25,6 +27,47 @@ from .response_cache import cache_key, decode_response, encode_response, get_cac
 
 logger = logging.getLogger(__name__)
 _batch_slots = BoundedSemaphore(CONCURRENCY)
+
+
+class TokenUsageCapture(BaseCallbackHandler):
+    """Capture actual chat model calls and usage for one graph node invocation."""
+
+    def __init__(self) -> None:
+        self.calls = 0
+        self.input_tokens = 0
+        self.output_tokens = 0
+        self.started_run_ids: set[UUID] = set()
+
+    def on_chat_model_start(self, serialized, messages, *, run_id: UUID, **kwargs) -> None:
+        self.calls += len(messages)
+        self.started_run_ids.add(run_id)
+
+    def on_llm_start(self, serialized, prompts, *, run_id: UUID, **kwargs) -> None:
+        if run_id not in self.started_run_ids:
+            self.calls += len(prompts)
+            self.started_run_ids.add(run_id)
+
+    def on_llm_end(self, response, **kwargs) -> None:
+        for group in response.generations:
+            if not group:
+                continue
+            message = getattr(group[0], "message", None)
+            usage = getattr(message, "usage_metadata", None) or {}
+            metadata = getattr(message, "response_metadata", {}) or {}
+            token_usage = metadata.get("token_usage", {})
+            self.input_tokens += int(usage.get("input_tokens", token_usage.get("prompt_tokens", 0)))
+            self.output_tokens += int(
+                usage.get("output_tokens", token_usage.get("completion_tokens", 0))
+            )
+
+    def receipt(self) -> dict[str, int]:
+        """Return JSON-ready counters, with a call fallback for adapters lacking callbacks."""
+        return {
+            "calls": self.calls,
+            "input_tokens": self.input_tokens,
+            "output_tokens": self.output_tokens,
+        }
+
 
 # Local .env.example is not included in Vercel deployments, so keep working defaults here.
 DEFAULT_MODELS = {
@@ -104,7 +147,12 @@ def invoke_provider(
             try:
                 value = decode_response(cached)
                 value = validate_output(value, messages, receipt["node"], schema)
-                return value, receipt | {"cache_hit": True}
+                return value, receipt | {
+                    "calls": 0,
+                    "input_tokens": 0,
+                    "output_tokens": 0,
+                    "cache_hit": True,
+                }
             except Exception:
                 # A schema change can invalidate an old record; a normal call will replace it.
                 pass
@@ -114,24 +162,32 @@ def invoke_provider(
         retry=retry_if_exception(rate_limited),
         reraise=True,
     )
+    usage = TokenUsageCapture()
     with _batch_slots if receipt["node"] == "analyze_batch" else nullcontext():
-        value = checked_output(messages, bound, receipt["node"], schema, retry)
+        value = checked_output(messages, bound, receipt["node"], schema, retry, usage)
     if llm_cache_enabled():
         encoded = encode_response(value)
         if encoded is not None:
             set_cached(key, encoded)
     logger.info("%s served by %s/%s", receipt["node"], receipt["provider"], receipt["model"])
-    return value, receipt | {"cache_hit": False}
+    counts = usage.receipt()
+    counts["calls"] = max(counts["calls"], 1)
+    return value, receipt | counts | {"cache_hit": False}
 
 
 def checked_output(
-    messages: list, bound: Runnable, node: str, schema: type[BaseModel] | None, retry: Retrying
+    messages: list,
+    bound: Runnable,
+    node: str,
+    schema: type[BaseModel] | None,
+    retry: Retrying,
+    usage: TokenUsageCapture,
 ) -> Any:
     """Give this provider one correction before the enclosing runnable tries its fallback."""
     original = messages
     for attempt in range(2):
         try:
-            value = retry(bound.invoke, messages)
+            value = retry(bound.invoke, messages, config={"callbacks": [usage]})
             return validate_output(value, original, node, schema)
         except (ValueError, OutputParserException) as exc:
             if attempt or not schema:

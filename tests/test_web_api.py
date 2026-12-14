@@ -1,6 +1,7 @@
 """HTTP checks for the optional hosted web interface."""
 
 from types import SimpleNamespace
+from pathlib import Path
 
 from fastapi.testclient import TestClient
 
@@ -42,6 +43,20 @@ def test_config_exposes_browser_intake_only_after_authentication(monkeypatch) ->
 
     assert response.status_code == 200
     assert response.json() == {"browser_intake": True}
+
+
+def test_server_intake_is_default_and_browser_failure_notice_is_visible(monkeypatch) -> None:
+    from talent_scout import config
+
+    monkeypatch.delenv("BROWSER_INTAKE", raising=False)
+    monkeypatch.setattr(config, "load_dotenv", lambda *_args: None)
+    frontend = Path(web_api.__file__).resolve().parents[1] / "frontend" / "index.html"
+    source = frontend.read_text(encoding="utf-8")
+
+    assert config.browser_intake_enabled() is False
+    assert "let browserIntakeEnabled = false;" in source
+    assert "Browser intake failed. Continuing with server-side intake" in source
+    assert "let payload = { request };" in source
 
 
 def test_start_requires_authentication_before_building_graph(monkeypatch) -> None:

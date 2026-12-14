@@ -92,6 +92,7 @@ def export_sample(
                 reasons=clean_reasons,
                 errors=clean_errors,
                 credentials=credentials,
+                model_calls=result.get("model_calls", []),
             ),
             encoding="utf8",
         )

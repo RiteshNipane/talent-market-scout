@@ -1,5 +1,6 @@
 from langgraph.types import Send
-from .config import BATCH_SIZE, MAX_ANALYSED, MAX_QUESTIONS, MAX_RETRIES
+from .config import BATCH_SIZE, MAX_QUESTIONS, MAX_RETRIES, analysis_cap, max_tokens_per_run
+from .model_usage import token_total
 from .state import ScoutState
 
 
@@ -19,12 +20,15 @@ def route_after_dedupe(state: ScoutState) -> str | list[Send]:
     """Try widening before the empty branch; an empty Send list cannot reach the writer."""
     rows = state["relevant"]
     plan = state["search_plan"]
+    token_cap = max_tokens_per_run()
+    if token_cap and token_total(state.get("model_calls", [])) >= token_cap:
+        return "aggregate"
     if len(rows) < plan["min_relevant"] and state["retry_count"] < MAX_RETRIES:
         return "broaden_query"
     if not rows:
         return "aggregate"
     scope = {**state["parsed_request"], "title_variants": plan["title_variants"]}
-    selected = rows[:MAX_ANALYSED]
+    selected = rows[: analysis_cap()]
     return [
         Send(
             "analyze_batch",

@@ -153,6 +153,8 @@ def test_graph_fanout_and_cap(
     assert all(job.arg["scope"]["role"] == "Data Analyst" for job in route_after_dedupe(state))
     assert len(state["market_stats"]["ledger"]) == min(n + 1, 500)
     assert MarketBrief.model_validate(state["brief"]).metadata.run_id == "large"
+    if n == 503:
+        assert any("Analysis cap reached: 500" in note for note in state["run_notes"])
 
 
 class BadWriter(FixtureModel):

@@ -2,9 +2,12 @@ from __future__ import annotations
 from pathlib import Path
 import pytest
 from langgraph.types import Command
+from langchain_core.runnables import RunnableLambda
 
 from cli import drive
 from talent_scout.graph import build_graph
+from talent_scout.schemas import ParsedRequest
+from talent_scout.tools.search import make_search_tool
 from .fakes import FixtureModel, fixture_tool
 
 
@@ -24,6 +27,12 @@ def test_clear_cli_and_cache(tmp_path: Path) -> None:
         )
         assert [p["id"] for p in state["relevant"]] == ["adzuna:5969568911"]
         assert state["fetch_log"][0]["cache_hit"] == expected_hit
+        if expected_hit:
+            assert all(call.get("cache_hit") for call in state["model_calls"]), [
+                (call["node"], call.get("provider"), call.get("cache_hit"), call.get("calls"))
+                for call in state["model_calls"]
+            ]
+            assert all(call.get("calls", 0) == 0 for call in state["model_calls"])
 
 
 @pytest.mark.parametrize("answer,expected", [("Data Analyst", 1), ("idk", 0)])
@@ -62,6 +71,40 @@ def test_server_guards_recheck_browser_intake_before_search(tmp_path: Path) -> N
     assert pause["kind"] == "clarification"
     assert len(pause["questions"]) == 2
     assert not paused["fetch_log"]
+
+
+def test_out_of_scope_texas_gets_friendly_message_without_search(tmp_path: Path) -> None:
+    """Unsupported location requests end with a helpful explanation and no jobs API call."""
+
+    class TexasRequest(FixtureModel):
+        def with_structured_output(self, schema: type) -> RunnableLambda:
+            if schema is ParsedRequest:
+                return RunnableLambda(
+                    lambda _: ParsedRequest(
+                        role="Software Engineer",
+                        location="Texas",
+                        country="us",
+                        location_scope="region",
+                    )
+                )
+            return super().with_structured_output(schema)
+
+    def unexpected_search(*_args, **_kwargs):
+        pytest.fail("Out-of-scope requests must not call a jobs source")
+
+    search = make_search_tool(
+        tmp_path,
+        get=unexpected_search,
+        post=unexpected_search,
+        credentials={},
+        offline=False,
+    )
+    graph = build_graph(model=TexasRequest(), search=search)
+    state = drive(graph, "Engineer, Texas", ask=lambda _question: "Texas")
+
+    assert not state["fetch_log"]
+    assert "supports India searches" in state["brief"]["summary"]
+    assert "No job search was run" in state["brief_markdown"]
 
 
 @pytest.mark.parametrize("status", [429, 503, "timeout"])

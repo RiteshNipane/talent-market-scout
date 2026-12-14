@@ -29,11 +29,9 @@ For live runs, set `GEMINI_API_KEY` and `JOOBLE_INDIA_API_KEY` in `.env`. Option
 .\.venv\Scripts\python.exe -m streamlit run app/streamlit_app.py
 ```
 
-Add `--offline` to the CLI, or set `OFFLINE=1`, to use matching disk-cache pages and local fixtures without remote calls. The UI reports node progress, presents clarification and plan-review forms, and offers report downloads. When `SCOUT_HOSTED=1`, it requires `SCOUT_UI_PASSWORD`; do not put credentials in source control.
+Add `--offline` to the CLI, or set `OFFLINE=1`, to use matching disk-cache pages and local fixtures without remote calls. The UI reports node progress, presents clarification and plan-review forms, and offers report downloads. Hosted setup is documented in [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
 
-### Preference memory and hosted storage
-
-LangGraph Store keeps a user's report-currency preference across separate runs. Local runs use `.cache/scout_store.sqlite` (override the path with `SCOUT_STORE_PATH`); the UI uses `SCOUT_USER_ID` (default `web`) and the CLI uses `cli`. Hosted runs must set `SCOUT_STORE_DSN` to a PostgreSQL connection string. The same database stores LangGraph checkpoints so clarification and plan-approval pauses can resume after a serverless function restarts. Hosted mode fails closed when this durable database is missing.
+Currency preference persists across local runs. Hosted storage, durable pauses and deployment settings are described in [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
 
 ### Vercel web app
 
@@ -41,7 +39,17 @@ The separate `api/main.py` FastAPI entrypoint serves the minimal browser UI in `
 
 ### Keeping API usage low
 
-Successful model responses are cached in `.cache/llm_responses.sqlite3` by node, provider, model, prompt version and input. Set `LLM_CACHE=0` or pass `--no-cache` to bypass the cache; cached answers can become stale, so prompt changes must bump the node's prompt version. Clear India-city requests with a specific role use a short rules parser and log `intake: rules`; broad titles and unclear scope still use the intake model and log `intake: llm`.
+The defaults avoid repeat model work and bound each run. Disable a cache or filter when debugging, and treat saved model outputs as snapshots of the prompt and source evidence that created them.
+
+- **Model response cache:** `LLM_CACHE=1` saves successful outputs in `.cache/llm_responses.sqlite3`, keyed by node, provider, model, prompt version and input. Use `LLM_CACHE=0` or `--no-cache` to bypass it. A cached answer can become stale; bump the node version in `talent_scout/prompts.py` when its prompt contract changes.
+- **Intake rules:** A specific role plus a known Indian city skips the intake model and logs `intake: rules`. Broad titles and unclear requests still use the model and log `intake: llm`; deterministic ambiguity guards run either way.
+- **Posting analysis cache:** `ANALYSIS_CACHE=1` reuses validated facts by posting ID, target role and analysis prompt version. Set both `ANALYSIS_CACHE=0` and `LLM_CACHE=0` to force fresh analysis. Saved facts can age as listings change, so disable both when a fresh analysis is needed.
+- **Shorter evidence:** `SNIPPET_MAX_CHARS=500` bounds each description sent for extraction. This reduces input tokens but can omit a useful detail that appears later in a long listing.
+- **Title pre-filter:** `ANALYZE_ONLY_TITLE_MATCHES=1` sends only postings whose title contains the planned title tokens. This saves extraction calls; it can miss relevant jobs with unusual or abbreviated titles. Set it to `0` to disable.
+- **Posting caps:** `MAX_ANALYSED_POSTINGS=500` caps normal runs; `--dev` caps a demo at 60. Batches stay at 40 postings, and each node has a configured output-token limit. The report records how many rows were capped or left unanalysed.
+- **Model tiers:** Intake, planning, fetching and extraction use the smaller configured models. The stronger model is reserved for the final brief, where it turns measured evidence into readable recommendations.
+- **Soft token budget:** `MAX_TOKENS_PER_RUN=0` leaves the guard off. A positive limit stops later fan-out once observed usage reaches the limit, marks the brief as thin and skips the writer call. Already dispatched parallel batches can finish after the limit is crossed.
+- **Usage audit:** Every `run_log.md` and CLI summary includes calls, input/output tokens, cache hits and provider/model grouped by node. `run_notes` also reports cache hits for each node.
 
 ## Graph and state
 

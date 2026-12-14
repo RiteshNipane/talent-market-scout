@@ -2,7 +2,7 @@
 
 from datetime import date, datetime, timezone
 from .stats.skills import skill_name
-from .config import MAX_ANALYSED
+from .config import analysis_cap
 from .compensation import annual_pay
 
 
@@ -22,7 +22,7 @@ def build_ledger(
 ) -> list[dict]:
     """Join by ID in fetch order so worker completion order cannot change statistics."""
     ledger = []
-    for row in state["relevant"][:MAX_ANALYSED]:
+    for row in state["relevant"][: analysis_cap()]:
         facts = extracted.get(row["id"])
         if not facts or not facts["is_relevant"]:
             continue

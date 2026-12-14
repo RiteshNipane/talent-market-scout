@@ -107,6 +107,38 @@ def llm_cache_enabled() -> bool:
     return os.getenv("LLM_CACHE", "1") != "0"
 
 
+def analysis_cache_enabled() -> bool:
+    """Reuse posting analyses across runs unless explicitly disabled."""
+    load_dotenv(ROOT / ".env")
+    return os.getenv("ANALYSIS_CACHE", "1") != "0"
+
+
+def analyze_title_filter_enabled() -> bool:
+    """Keep cheap title filtering on by default to reduce extraction input."""
+    load_dotenv(ROOT / ".env")
+    return os.getenv("ANALYZE_ONLY_TITLE_MATCHES", "1") != "0"
+
+
+def snippet_max_chars() -> int:
+    """Bound listing evidence sent to the model, with a safe default of 500 characters."""
+    load_dotenv(ROOT / ".env")
+    return max(0, int(os.getenv("SNIPPET_MAX_CHARS", "500")))
+
+
+def analysis_cap() -> int:
+    """Apply the 500 posting ceiling or the 60 posting demo cap."""
+    load_dotenv(ROOT / ".env")
+    configured = max(1, min(500, int(os.getenv("MAX_ANALYSED_POSTINGS", "500"))))
+    return min(configured, 60) if os.getenv("DEV_MODE") == "1" else configured
+
+
+def max_tokens_per_run() -> int | None:
+    """Return the optional soft token budget; an unset or zero value disables it."""
+    load_dotenv(ROOT / ".env")
+    value = int(os.getenv("MAX_TOKENS_PER_RUN", "0"))
+    return value if value > 0 else None
+
+
 def missing_keys() -> list[str]:
     """Identify missing inputs without reading secret values into a run log."""
     if offline_enabled():

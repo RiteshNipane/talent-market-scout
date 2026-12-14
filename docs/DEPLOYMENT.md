@@ -2,7 +2,11 @@
 
 ## Hosted web app
 
-`api/main.py` serves the minimal UI in `frontend/`. The Streamlit app remains available for local use. In Vercel, configure `SCOUT_UI_PASSWORD`, `SCOUT_STORE_DSN`, `SCOUT_HOSTED=1`, and at least one supported model key and jobs-source key. Never deploy `.env`. Vercel's filesystem is ephemeral, so hosted file caches use `/tmp`; LangGraph preferences and pause checkpoints require PostgreSQL.
+`api/main.py` serves the minimal UI in `frontend/`. The Streamlit app remains available for local use. In Vercel, configure `SCOUT_UI_PASSWORD`, `SCOUT_STORE_DSN`, `SCOUT_HOSTED=1`, and at least one supported model key and jobs-source key. Never deploy `.env`. Vercel's filesystem is ephemeral: set `LLM_CACHE_PATH=/tmp/llm_responses.sqlite3` and `ANALYSIS_CACHE_PATH=/tmp/posting_analyses.sqlite3` for writable, instance-local caches. LangGraph preferences and pause checkpoints require PostgreSQL.
+
+## Durable preferences and pauses
+
+LangGraph Store keeps a user's report-currency preference across separate runs. Local runs use `.cache/scout_store.sqlite` (override with `SCOUT_STORE_PATH`); the hosted UI uses `SCOUT_USER_ID` (default `web`) and the CLI uses `cli`. Hosted runs must set `SCOUT_STORE_DSN` to PostgreSQL. That database also stores LangGraph checkpoints so clarification and plan approval can resume after a serverless function restarts. Hosted mode fails closed when durable storage is missing.
 
 ## Intake behavior
 

@@ -13,6 +13,7 @@ from langgraph.types import Command
 
 from talent_scout.config import CONCURRENCY, missing_keys, offline_enabled
 from talent_scout.graph import build_graph
+from talent_scout.model_usage import format_token_usage_table
 from talent_scout.tools.diagnostics import format_run_log
 
 
@@ -50,9 +51,16 @@ def main() -> None:
         action="store_true",
         help="Bypass the local model response cache for this process.",
     )
+    parser.add_argument(
+        "--dev",
+        action="store_true",
+        help="Limit analysis to 60 postings for a quicker demo run.",
+    )
     args = parser.parse_args()
     if args.no_cache:
         os.environ["LLM_CACHE"] = "0"
+    if args.dev:
+        os.environ["DEV_MODE"] = "1"
     logging.basicConfig(level=logging.INFO, format="%(message)s")
     if args.offline or offline_enabled():
         sys.stdout.write("OFFLINE REPLAY | cached postings or historical fixture, scripted model\n")
@@ -60,6 +68,7 @@ def main() -> None:
         folder = Path("runs") / "offline" / result["brief"]["metadata"]["run_id"]
         save_run(folder, result, {})
         sys.stdout.write(result["brief_markdown"])
+        logging.info("Model token usage\n%s", format_token_usage_table(result["model_calls"]))
         logging.info("Saved offline report and evidence in %s", folder)
         return
     missing = missing_keys()
@@ -73,6 +82,7 @@ def main() -> None:
     folder = Path("runs") / result["brief"]["metadata"]["run_id"]
     save_run(folder, result, usage.usage_metadata)
     sys.stdout.write(result["brief_markdown"])
+    logging.info("Model token usage\n%s", format_token_usage_table(result["model_calls"]))
     logging.info("Saved report and evidence in %s", folder)
 
 
@@ -93,6 +103,7 @@ def save_run(folder: Path, state: dict, usage: dict) -> None:
             state.get("fetch_log", []),
             status="COMPLETE",
             errors=state.get("errors", []),
+            model_calls=state.get("model_calls", []),
         ),
         encoding="utf8",
     )
