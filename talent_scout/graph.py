@@ -11,7 +11,7 @@ from langchain_core.tools import BaseTool
 
 from .llm import get_model
 from .config import offline_enabled
-from .schemas import ParsedRequest, SearchPlan, BatchAnalysis, MarketBrief
+from .schemas import ParsedRequest, SearchPlan, BatchAnalysis, BriefNarrative
 from .nodes.analyze_batch import analyze_batch
 from .nodes.aggregate import aggregate
 from .nodes.write_brief import write_brief
@@ -50,7 +50,7 @@ def build_graph(
         ("intake", intake, ParsedRequest),
         ("plan_search", plan_search, SearchPlan),
         ("analyze_batch", analyze_batch, BatchAnalysis),
-        ("write_brief", write_brief, MarketBrief),
+        ("write_brief", write_brief, BriefNarrative),
     ]:
         bound = get_model(name, schema=schema, providers=providers)
         builder.add_node(name, partial(node, model=bound))

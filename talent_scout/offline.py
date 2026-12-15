@@ -13,7 +13,7 @@ from langchain_core.runnables import RunnableLambda
 from talent_scout.schemas import (
     BatchAnalysis,
     PostingAnalysis,
-    MarketBrief,
+    BriefNarrative,
     ParsedRequest,
     SearchPlan,
 )
@@ -73,10 +73,45 @@ class FixtureModel:
                     batch_id=payload["batch_id"],
                     results=[replay_extraction(row) for row in payload["postings"]],
                 )
-            if schema is MarketBrief:
-                return baseline(
-                    payload["market_stats"],
-                    HiringOutlook.model_validate(payload["signals"]["suggested"]),
+            if schema is BriefNarrative:
+                stats = payload["market_stats"]
+                relevant = stats["relevant"]
+                summary = "This sample describes advertised demand for the requested role and market."
+                if stats["thin"]:
+                    summary += " Thin data limits confidence in the findings."
+                else:
+                    summary += " The postings provide a snapshot of employer demand."
+                if relevant and stats["n_disclosed"] < relevant / 2:
+                    summary += " Most postings do not disclose pay."
+                skill_text = (
+                    f"{stats['skills'][0]['name']} appears in the posting evidence."
+                    if stats["skills"]
+                    else "The snippets contain no identified skills."
+                )
+                employer_text = (
+                    "The postings span multiple employers."
+                    if stats["employer_count"]
+                    else "Employer concentration could not be measured."
+                )
+                recency_text = (
+                    "Posting dates provide context on recency."
+                    if stats["dated"]
+                    else "Posting dates provide limited recency evidence."
+                )
+                pay_text = (
+                    "Most postings do not disclose pay."
+                    if relevant and stats["n_disclosed"] < relevant / 2
+                    else "Salary evidence comes from disclosed pay in the sample."
+                )
+                return BriefNarrative(
+                    summary=summary,
+                    insight_texts=[
+                        "The sample reflects advertised demand for the requested role.",
+                        pay_text,
+                        skill_text,
+                        employer_text,
+                        recency_text,
+                    ],
                 )
             if schema is ParsedRequest:
                 return replay_request(payload)

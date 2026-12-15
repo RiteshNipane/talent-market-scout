@@ -18,10 +18,12 @@ class ScoutState(TypedDict, total=False):
     """Scalar fields replace their previous value unless a reducer is specified.
 
     raw_request is the opening text. parsed_request is the validated intake as JSON.
-    questions holds the current prompts. qa_pairs appends question/answer pairs.
+    local_intake is the optional browser-side intake result. questions holds the
+    current prompts. qa_pairs appends question/answer pairs.
     clarification_rounds counts completed pauses. search_plan is the current scope.
     messages is the current round's compact tool conversation. tool_calls_this_round counts its calls.
-    postings merges pages by source ID. unique_count includes irrelevant listings.
+    fetch_stopped marks the fetch loop as ended. postings merges pages by source ID.
+    unique_count includes irrelevant listings.
     relevant is the filtered, deduplicated list. fetch_log appends page audit records.
     run_notes and errors append assumptions and failures across the entire run.
     retry_count counts graph widenings, distinct from transport retries.
@@ -35,32 +37,43 @@ class ScoutState(TypedDict, total=False):
     add_messages reconciles message IDs across steps; each round clears its old dialogue.
     """
 
+    # 1. Request and intake
     user_id: str
-    needs_clarification: bool
-    thin_data: bool
-    plan_edits: dict
-    brief_json: str
-    model_calls: Annotated[list[dict], add]
     raw_request: str
-    parsed_request: dict
     local_intake: dict
+    parsed_request: dict
+    needs_clarification: bool
+
+    # 2. Clarification pause
     questions: list[str]
     qa_pairs: Annotated[list[dict], add]
     clarification_rounds: int
+
+    # 3. Search plan and review pause
     search_plan: dict
-    messages: Annotated[list[BaseMessage], add_messages]
-    tool_calls_this_round: int
-    postings: Annotated[list[dict], merge_postings]
-    relevant: list[dict]
-    unique_count: int
-    fetch_log: Annotated[list[dict], add]
-    run_notes: Annotated[list[str], add]
-    errors: Annotated[list[str], add]
-    retry_count: int
-    batch_analyses: Annotated[list[dict], add]
-    market_stats: dict
-    brief: dict
-    brief_markdown: str
     require_plan_approval: bool
     plan_approved: bool
+    plan_edits: dict
+
+    # 4. Fetch loop
+    messages: Annotated[list[BaseMessage], add_messages]
+    tool_calls_this_round: int
     fetch_stopped: bool
+    postings: Annotated[list[dict], merge_postings]
+    unique_count: int
+    relevant: list[dict]
+    fetch_log: Annotated[list[dict], add]
+    retry_count: int
+
+    # 5. Analysis and report
+    batch_analyses: Annotated[list[dict], add]
+    market_stats: dict
+    thin_data: bool
+    brief: dict
+    brief_markdown: str
+    brief_json: str
+
+    # 6. Run records
+    run_notes: Annotated[list[str], add]
+    errors: Annotated[list[str], add]
+    model_calls: Annotated[list[dict], add]

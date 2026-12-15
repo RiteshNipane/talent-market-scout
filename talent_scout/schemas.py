@@ -207,6 +207,19 @@ class SkillStat(BaseModel):
     )
 
 
+class BriefNarrative(BaseModel):
+    """Keep the model's writing contract small; Python owns all report measurements."""
+
+    summary: str = Field(description="A two or three sentence, qualitative market summary.")
+    insight_texts: list[str] = Field(
+        min_length=5,
+        max_length=5,
+        description=(
+            "Five short qualitative observations in report order; leave all numeric claims to Python."
+        ),
+    )
+
+
 class MarketBrief(BaseModel):
     """Provide a single report contract for JSON and Markdown."""
 
