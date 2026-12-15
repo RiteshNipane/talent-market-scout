@@ -142,10 +142,32 @@ The report includes a short summary, four to six supported observations, confide
 | Listed pay | Only clearly disclosed pay contributes; predicted or missing salary is excluded. Salary periods are normalized to annual equivalents using 2,080 hours, 260 workdays, or 12 months. Unsupported periods, incompatible currencies, and implausible values are excluded. |
 | Salary band | Uses annualized, comparable listed salaries. With at least four usable salaries and a positive interquartile range, values beyond 1.5 x IQR are omitted. Quartiles use linear interpolation. |
 | Currency | A saved preference can select INR, USD, GBP, or EUR for reports. Conversions use fixed illustrative rates in `talent_scout/config.py`, not live foreign-exchange rates. Other currencies are reported natively when no conversion rate is configured. |
-| Skills | Explicit skills from analyzed titles/snippets are canonicalized and counted once per relevant posting. Shares use all relevant postings as the denominator. The appendix lists up to 15 skills. |
+| Skills | Explicit skills from analyzed titles/snippets are canonicalized and counted once per relevant posting. Shares use all relevant postings as the denominator. The appendix lists up to 15 skills. Lead skills are recommended only at `MIN_SKILL_POSTINGS=3` mentions or `MIN_SKILL_SHARE=0.10` of relevant postings; otherwise the report says there is not enough evidence. |
+| Salary recommendation | Alongside any salary band, the report shows the number of postings with disclosed pay and a confidence tag from the existing sample-size and coverage rule. This describes evidence strength, not salary accuracy. |
 | Recency and employers | Recency uses source dates among relevant postings. Employer concentration uses all relevant postings in its denominator; anonymous employers remain in the denominator. |
 | Confidence | A reporting heuristic uses sample size, evidence coverage, and thin-data status. Low: fewer than 10 supporting rows or less than 30% coverage. High: at least 30 rows, at least 60% coverage, and non-thin data. Thin data caps confidence at Medium. |
-| Hiring outlook | A deterministic demand-side heuristic combines posting volume, employer counts/concentration, skill breadth, and seniority. It is not a forecast of candidate supply or time-to-hire. |
+| Hiring outlook | A deterministic demand-side heuristic scores six measured market signals against fixed thresholds below. It does not use the search target and is not a forecast of candidate supply or time-to-hire. |
+
+### Hiring outlook rule table
+
+The outlook counts one signal for each threshold crossed. A top-three employer share at or below the cutoff means listings are spread across many employers. Skill breadth counts skills each seen in at least 30% of relevant postings.
+
+| Signal | Elevated when |
+|---|---|
+| Relevant volume | At least 100 relevant postings. |
+| Employer breadth and concentration | At least 10 employers and the top three account for at most 50% of relevant postings. |
+| Recency | At least 50% of relevant postings appeared within 7 days. |
+| Pay disclosure | At least 30% of relevant postings list pay. |
+| Skill breadth | At least 3 skills each appear in at least 30% of relevant postings. |
+| Seniority mix | At least 50% of relevant postings are senior or lead roles. |
+
+| Result | Rule |
+|---|---|
+| Hard to fill | 4 or more elevated signals. |
+| Competitive | 2 or 3 elevated signals. If fewer than `OUTLOOK_MIN_RELEVANT=30` postings are available, this is the cautious default. |
+| Favourable | 0 or 1 elevated signal. |
+
+Below 30 relevant postings, the brief says the data is thin and marks outlook confidence Low, even if the available measurements cross several thresholds. Every reason cites the relevant posting count and the measured signals. The labels describe an advertised-demand proxy only.
 
 `brief.json` contains the market-stat ledger and source posting evidence needed to audit counts. `scripts/trace_numbers.py` can recompute reported figures from saved sample reports; it does not rerun the model's relevance or extraction decisions.
 

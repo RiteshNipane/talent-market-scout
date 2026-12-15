@@ -79,14 +79,20 @@ IQR_FENCE = 1.5
 SKILL_SIMILARITY = 94
 TITLE_SIMILARITY = 93
 SNIPPET_SIMILARITY = 95
-# Candidate signals for the demand-side outlook; these are interview heuristics.
-# A majority of senior/lead roles can make a low-volume search specialised.
-SENIOR_DOMINANCE = 0.5
-STRONG_WEEKLY_SHARE = 50
-SLOW_WEEKLY_SHARE = 25
-BROAD_EMPLOYER_SHARE = 50
-MIN_DISCLOSURE_PCT = 30
+# Fixed market-signal cutoffs for the demand-side outlook; never use the user's search target.
+OUTLOOK_MIN_RELEVANT = 30
+OUTLOOK_HIGH_VOLUME = 100
+OUTLOOK_BROAD_EMPLOYER_COUNT = 10
+OUTLOOK_BROAD_EMPLOYER_SHARE = 50
+OUTLOOK_HIGH_RECENCY_SHARE = 50
+OUTLOOK_HIGH_DISCLOSURE_SHARE = 30
+OUTLOOK_SENIOR_SHARE = 0.5
+OUTLOOK_HARD_TO_FILL_SIGNALS = 4
+OUTLOOK_FAVOURABLE_MAX_SIGNALS = 1
 MIN_SKILL_BREADTH = 3
+# A lead skill needs repeated support or a meaningful share of the relevant sample.
+MIN_SKILL_POSTINGS = 3
+MIN_SKILL_SHARE = 0.10
 ROOT = Path(__file__).resolve().parents[1]
 
 

@@ -96,7 +96,12 @@ def test_markdown_snapshot() -> None:
             )
             for s in ["Demand", "Pay", "Skills", "Recency"]
         ],
-        recommendations=Recommendations(job_title="Data Analyst", lead_skills=["SQL"]),
+        recommendations=Recommendations(
+            job_title="Data Analyst",
+            lead_skills=["SQL"],
+            salary_n_disclosed=1,
+            lead_skill_basis_postings=1,
+        ),
         outlook=HiringOutlook(label="Competitive", reason="Demand-side proxy based on 1 posting."),
         skill_evidence=[
             SkillStat(name="SQL | BI", count=1, share_pct=100, example_posting_ids=["j:1"])

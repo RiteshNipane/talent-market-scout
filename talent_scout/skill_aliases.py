@@ -8,6 +8,7 @@ SKILL_ALIASES = {
     "js": "JavaScript",
     "python": "Python",
     "sql": "SQL",
+    "etl": "ETL",
     "k8s": "Kubernetes",
     "kubernetes": "Kubernetes",
     "ml": "Machine Learning",

@@ -13,13 +13,15 @@ Fixture summary. Evidence is limited.
 
 ## Recommendations
 
-Suggested job title: Data Analyst.
-Salary band unavailable from comparable disclosed pay.
-Lead skills: SQL.
+| Recommendation | Evidence |
+|---|---|
+| Suggested job title | Data Analyst |
+| Annual salary | Unavailable from comparable disclosed pay; 1 disclosed salary; Low confidence |
+| Lead skills | SQL; based on 1 posting |
 
 ## Hiring outlook
 
-**Competitive**. Demand-side proxy based on 1 posting.
+**Competitive (Low confidence)**. Demand-side proxy based on 1 posting.
 
 ## Evidence appendix
 

@@ -49,7 +49,7 @@ def write_brief(state: ScoutState, config: RunnableConfig, model: Runnable) -> d
     indicators = {
         k: v
         for k, v in stats.items()
-        if k not in {"timestamp", "ledger", "evidence_ids", "recent_ids"}
+        if k not in {"timestamp", "target", "ledger", "evidence_ids", "recent_ids"}
     }
     for group in ("evidence_ids", "recent_ids"):
         indicators[group] = {k: ids[:5] for k, ids in stats[group].items()}
@@ -149,5 +149,10 @@ def report_metadata(state: ScoutState, config: RunnableConfig, receipts: list[di
             "medium_n": cfg.MEDIUM_N,
             "high_coverage": cfg.HIGH_COVERAGE,
             "medium_coverage": cfg.MEDIUM_COVERAGE,
+            "outlook_min_relevant": cfg.OUTLOOK_MIN_RELEVANT,
+            "outlook_high_volume": cfg.OUTLOOK_HIGH_VOLUME,
+            "outlook_hard_signals": cfg.OUTLOOK_HARD_TO_FILL_SIGNALS,
+            "min_skill_postings": cfg.MIN_SKILL_POSTINGS,
+            "min_skill_share": cfg.MIN_SKILL_SHARE,
         },
     )

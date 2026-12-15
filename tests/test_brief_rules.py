@@ -24,34 +24,111 @@ def test_support_and_coverage(n: int, c: float, thin: bool, expected: str) -> No
 
 
 @pytest.mark.parametrize(
-    "changes,label",
+    "relevant,changes,label",
     [
-        ({}, "Favourable"),
-        ({"volume_ratio": 0.7, "skill_breadth": 0}, "Hard to fill"),
-        ({"volume_ratio": 0.7, "senior_share": 0.6}, "Hard to fill"),
-        ({"top_three_pct": 80, "disclosure_pct": 0}, "Competitive"),
+        (
+            80,
+            {
+                "top_three_pct": 80,
+                "weekly_pct": 10,
+                "disclosure_pct": 0,
+                "skill_breadth": 1,
+                "employer_count": 3,
+                "senior_share": 0.1,
+            },
+            "Favourable",
+        ),
+        (
+            100,
+            {
+                "top_three_pct": 45,
+                "weekly_pct": 20,
+                "disclosure_pct": 0,
+                "skill_breadth": 1,
+                "employer_count": 10,
+                "senior_share": 0.1,
+            },
+            "Competitive",
+        ),
+        (
+            100,
+            {
+                "top_three_pct": 40,
+                "weekly_pct": 60,
+                "disclosure_pct": 35,
+                "skill_breadth": 4,
+                "employer_count": 10,
+                "senior_share": 0.6,
+            },
+            "Hard to fill",
+        ),
     ],
 )
-def test_signal_decision_table(changes: dict, label: str) -> None:
-    stats = {"target": 100, "relevant": 100, "thin": False}
+def test_signal_decision_table(relevant: int, changes: dict, label: str) -> None:
+    stats = {"relevant": relevant, "thin": False, "target": 1}
     pack = {
-        "volume_ratio": 1,
-        "top_three_pct": 40,
-        "disclosure_pct": 50,
-        "skill_breadth": 4,
-        "weekly_pct": 70,
-        "employer_count": 10,
+        "relevant_volume": relevant,
+        "top_three_pct": 80,
+        "disclosure_pct": 0,
+        "skill_breadth": 1,
+        "weekly_pct": 10,
+        "employer_count": 3,
         "senior_share": 0.1,
-    } | changes
+    }
+    pack.update(changes)
     result = suggested_outlook(stats, pack)
     assert result.label == label and numbers(result.reason)
+    assert result.confidence in {"Low", "Medium", "High"}
 
 
-def test_outlook_with_no_dated_postings_uses_neutral_reason() -> None:
-    """An absent date denominator is not evidence for a recent-posting claim."""
-    stats = {"target": 10, "relevant": 1, "thin": True}
+def test_outlook_uses_fixed_market_signals_not_search_target() -> None:
+    """Changing the user-selected search target cannot change the signal pack or label."""
+    from talent_scout.outlook import signals
+
+    stats = {
+        "relevant": 80,
+        "target": 1,
+        "thin": False,
+        "top_three_pct": 80,
+        "disclosure_pct": 0,
+        "skill_breadth": 1,
+        "recent_pct": {"7": 10},
+        "employer_count": 3,
+        "ledger": [{"seniority": "mid"}] * 80,
+    }
+    first = signals(stats)
+    second = signals(stats | {"target": 500})
+
+    assert first == second
+    assert "volume_ratio" not in first
+    assert suggested_outlook(stats, first) == suggested_outlook(stats | {"target": 500}, second)
+
+
+def test_thin_outlook_is_competitive_low_confidence_and_cites_counts() -> None:
+    """Small samples retain a supported label but cannot look more certain than Low."""
+    stats = {"relevant": 12, "thin": False}
     pack = {
-        "volume_ratio": 0.1,
+        "relevant_volume": 12,
+        "top_three_pct": 100,
+        "disclosure_pct": 50,
+        "skill_breadth": 4,
+        "weekly_pct": 80,
+        "employer_count": 12,
+        "senior_share": 0.8,
+    }
+
+    result = suggested_outlook(stats, pack)
+
+    assert result.label == "Competitive"
+    assert result.confidence == "Low"
+    assert "data is thin" in result.reason
+    assert "12" in result.reason and "30" in result.reason
+
+
+def test_outlook_without_dates_reports_recency_as_unavailable() -> None:
+    stats = {"relevant": 1, "thin": True}
+    pack = {
+        "relevant_volume": 1,
         "top_three_pct": 100,
         "disclosure_pct": 0,
         "skill_breadth": 1,
@@ -62,8 +139,8 @@ def test_outlook_with_no_dated_postings_uses_neutral_reason() -> None:
 
     result = suggested_outlook(stats, pack)
 
-    assert result.label == "Competitive"
-    assert "limited directional evidence" in result.reason
+    assert result.confidence == "Low"
+    assert "postings within 7 days unavailable" in result.reason
 
 
 def test_numeric_guard_rounding_and_units() -> None:

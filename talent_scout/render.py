@@ -33,7 +33,7 @@ def render(state: dict) -> dict:
         "",
         "## Hiring outlook",
         "",
-        f"**{outlook['label']}**. {outlook['reason']}",
+        f"**{outlook['label']} ({outlook['confidence']} confidence)**. {outlook['reason']}",
     ]
     if notes:
         lines += run_lines(notes)
@@ -53,16 +53,36 @@ def render(state: dict) -> dict:
 
 
 def recommendations(rec: dict) -> list[str]:
-    """Show unavailable pay explicitly instead of rendering a zero band."""
-    lines = ["", "## Recommendations", "", f"Suggested job title: {rec['job_title']}."]
+    """Render recommendations as a compact evidence table for Markdown and the UI."""
+    lines = [
+        "",
+        "## Recommendations",
+        "",
+        "| Recommendation | Evidence |",
+        "|---|---|",
+        f"| Suggested job title | {cell(rec['job_title'])} |",
+    ]
     band = rec["salary_band"]
     if band:
-        lines.append(
-            f"Annual salary: {band['currency']} {band['median']:,.2f} median (middle 50%: {band['low']:,.2f} to {band['high']:,.2f})."
+        salary = (
+            f"{band['currency']} {band['median']:,.2f} median "
+            f"(middle 50%: {band['low']:,.2f} to {band['high']:,.2f})"
         )
     else:
-        lines.append("Salary band unavailable from comparable disclosed pay.")
-    lines.append("Lead skills: " + (", ".join(rec["lead_skills"]) or "insufficient evidence") + ".")
+        salary = "Unavailable from comparable disclosed pay"
+    disclosed = rec.get("salary_n_disclosed", 0)
+    salary += (
+        f"; {disclosed} disclosed {'salary' if disclosed == 1 else 'salaries'}; "
+        f"{rec.get('salary_confidence', 'Low')} confidence"
+    )
+    lines.append(f"| Annual salary | {cell(salary)} |")
+    if rec["lead_skills"]:
+        skills = ", ".join(rec["lead_skills"])
+        postings = rec.get("lead_skill_basis_postings", 0)
+        basis = f"{skills}; based on {postings} {'posting' if postings == 1 else 'postings'}"
+    else:
+        basis = "not enough evidence for lead skills"
+    lines.append(f"| Lead skills | {cell(basis)} |")
     return lines
 
 

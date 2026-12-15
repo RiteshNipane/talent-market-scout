@@ -136,6 +136,15 @@ class Recommendations(BaseModel):
     lead_skills: list[str] = Field(
         default_factory=list, description="Canonical skills supported by relevant ads."
     )
+    salary_n_disclosed: int = Field(
+        default=0, ge=0, description="Relevant postings with explicitly listed pay."
+    )
+    salary_confidence: Literal["High", "Medium", "Low"] = Field(
+        default="Low", description="Disclosure confidence from the existing confidence rule."
+    )
+    lead_skill_basis_postings: int = Field(
+        default=0, ge=0, description="Relevant postings used as the lead-skill denominator."
+    )
 
 
 class HiringOutlook(BaseModel):
@@ -143,6 +152,9 @@ class HiringOutlook(BaseModel):
 
     label: Literal["Favourable", "Competitive", "Hard to fill"] = Field(
         description="One of the demand-side outlook categories."
+    )
+    confidence: Literal["High", "Medium", "Low"] = Field(
+        default="Low", description="Confidence in the outlook heuristic."
     )
     reason: str = Field(description="Single-line demand-side explanation citing a measured number.")
 

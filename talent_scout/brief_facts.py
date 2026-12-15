@@ -1,6 +1,7 @@
 """Construct all authoritative insight denominators and the deterministic fallback."""
 
 from .confidence import confidence
+from . import config as cfg
 from .schemas import HiringOutlook, Insight, MarketBrief, Recommendations
 
 
@@ -82,6 +83,8 @@ def baseline(stats: dict, outlook: HiringOutlook) -> MarketBrief:
     )
     if n and stats["n_disclosed"] < n / 2:
         summary += " Most postings did not disclose pay."
+    lead_skills = supported_lead_skills(stats["skills"], n)
+    salary_n = stats["n_disclosed"]
     return MarketBrief(
         summary=summary,
         insights=insight_facts(stats),
@@ -90,6 +93,21 @@ def baseline(stats: dict, outlook: HiringOutlook) -> MarketBrief:
         recommendations=Recommendations(
             job_title=stats["role"],
             salary_band=stats["salary_band"],
-            lead_skills=[s["name"] for s in stats["skills"][:5]],
+            lead_skills=lead_skills,
+            salary_n_disclosed=salary_n,
+            salary_confidence=confidence(salary_n, salary_n / n if n else 0, stats["thin"]),
+            lead_skill_basis_postings=n,
         ),
     )
+
+
+def supported_lead_skills(skills: list[dict], relevant: int) -> list[str]:
+    """Filter low-support skills before recommending them as hiring priorities."""
+    if not relevant:
+        return []
+    return [
+        skill["name"]
+        for skill in skills
+        if skill["count"] >= cfg.MIN_SKILL_POSTINGS
+        or skill["count"] / relevant >= cfg.MIN_SKILL_SHARE
+    ][:5]
