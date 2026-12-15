@@ -158,6 +158,23 @@ def max_tokens_per_run() -> int | None:
     return value if value > 0 else None
 
 
+def writer_provider_status() -> dict[str, object]:
+    """Report writer key names and provider availability without reading values into output."""
+    load_dotenv(ROOT / ".env")
+    enabled = ["gemini", "groq"]
+    if os.getenv("SCOUT_ENABLE_NVIDIA") == "1":
+        enabled.append("nvidia")
+    configured = [provider for provider in enabled if os.getenv(f"{provider.upper()}_API_KEY")]
+    missing = [f"{provider.upper()}_API_KEY" for provider in enabled if provider not in configured]
+    return {
+        "available": bool(configured),
+        "configured_providers": configured,
+        "missing_keys": missing,
+        "key_variables": [f"{provider.upper()}_API_KEY" for provider in enabled],
+        "model_overrides": [f"{provider.upper()}_WRITE_BRIEF_MODEL" for provider in enabled],
+    }
+
+
 def missing_keys() -> list[str]:
     """Identify missing inputs without reading secret values into a run log."""
     if offline_enabled():
@@ -165,6 +182,8 @@ def missing_keys() -> list[str]:
     adzuna_ready = all(os.getenv(k) for k in ("ADZUNA_APP_ID", "ADZUNA_APP_KEY"))
     jooble_ready = bool(os.getenv("JOOBLE_INDIA_API_KEY"))
     missing = [] if adzuna_ready or jooble_ready else ["a configured jobs source"]
-    if not any(os.getenv(k + "_API_KEY") for k in ("GEMINI", "GROQ", "NVIDIA")):
-        missing.append("a configured model provider")
+    writer_status = writer_provider_status()
+    if not writer_status["available"]:
+        providers = writer_status["key_variables"]
+        missing.append(" or ".join(providers))
     return missing

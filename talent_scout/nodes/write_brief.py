@@ -70,13 +70,17 @@ def write_brief(state: ScoutState, config: RunnableConfig, model: Runnable) -> d
             WRITE_BRIEF,
             payload,
         )
+        failures = receipt.pop("provider_failures", [])
+        append_writer_failures(failures, receipts, notes)
         receipts.append(receipt)
         truth.summary = draft.summary
-        truth.outlook = draft.outlook
+        truth.outlook.reason = draft.outlook.reason
         truth.recommendations.job_title = draft.recommendations.job_title
         for authoritative, prose in zip(truth.insights, draft.insights, strict=True):
             authoritative.text = prose.text
     except Exception as exc:
+        failures = getattr(exc, "failures", [])
+        append_writer_failures(failures, receipts, notes)
         notes.append(
             f"Writer exhausted its available providers ({type(exc).__name__}). Used the deterministic brief."
         )
@@ -89,6 +93,17 @@ def write_brief(state: ScoutState, config: RunnableConfig, model: Runnable) -> d
         "model_calls": receipts,
         **render({"brief": brief, "market_stats": stats}),
     }
+
+
+def append_writer_failures(failures: list[dict], receipts: list[dict], notes: list[str]) -> None:
+    """Keep the same sanitized provider failure in structured and human-readable run records."""
+    for failure in failures:
+        receipts.append(failure)
+        notes.append(
+            "write_brief provider "
+            f"{failure['provider']}/{failure['model']} failed: "
+            f"{failure['error_message']} ({failure['error_class']})."
+        )
 
 
 def report_notes(state: ScoutState, notes: list[str]) -> RunNotes:
@@ -120,6 +135,8 @@ def report_metadata(state: ScoutState, config: RunnableConfig, receipts: list[di
     stats = state["market_stats"]
     models = {}
     for r in state["model_calls"] + receipts:
+        if r.get("failed"):
+            continue
         models.setdefault(r["node"], set()).add(f"{r['provider']}/{r['model']}")
     return Metadata(
         run_id=config["configurable"]["thread_id"],

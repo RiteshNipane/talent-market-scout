@@ -3,6 +3,7 @@
 import json
 import logging
 import os
+import re
 from collections.abc import Sequence
 from functools import lru_cache, partial
 from uuid import UUID
@@ -27,6 +28,22 @@ from .response_cache import cache_key, decode_response, encode_response, get_cac
 
 logger = logging.getLogger(__name__)
 _batch_slots = BoundedSemaphore(CONCURRENCY)
+
+
+class ProviderAttemptError(Exception):
+    """Carry only sanitized metadata from one failed writer provider attempt."""
+
+    def __init__(self, diagnostic: dict) -> None:
+        self.diagnostic = diagnostic
+        super().__init__(diagnostic["error_message"])
+
+
+class ProviderFallbackError(Exception):
+    """Expose sanitized failures after all configured writer providers are exhausted."""
+
+    def __init__(self, failures: list[dict]) -> None:
+        self.failures = failures
+        super().__init__("All configured write_brief providers failed.")
 
 
 class TokenUsageCapture(BaseCallbackHandler):
@@ -136,6 +153,106 @@ def rate_limited(exc: BaseException) -> bool:
     return status == 429 or getattr(getattr(exc, "response", None), "status_code", None) == 429
 
 
+def failure_message(exc: BaseException) -> str:
+    """Map provider text to short fixed labels; never forward raw exception details."""
+    message = str(exc).casefold()
+    if rate_limited(exc) or "429" in message or "quota" in message:
+        return "429 quota"
+    if any(
+        word in message for word in ("api key", "missing key", "unauthorized", "authentication")
+    ):
+        return "missing key"
+    if any(
+        word in message for word in ("model not found", "unknown model", "model does not exist")
+    ):
+        return "model not found"
+    if "unsupported or missing numeric claims" in message or "numeric-guard" in message:
+        return "numeric-guard rejection"
+    if isinstance(exc, (ValidationError, OutputParserException)):
+        return "schema validation failed"
+    return "provider request failed"
+
+
+def failure_record(receipt: dict, exc: BaseException, calls: int = 1) -> dict:
+    """Keep only provider identity, safe model IDs, counters, and a fixed failure label."""
+    model = safe_model_identifier(receipt["model"])
+    return receipt | {
+        "model": model,
+        "calls": calls,
+        "input_tokens": 0,
+        "output_tokens": 0,
+        "cache_hit": False,
+        "failed": True,
+        "error_class": type(exc).__name__,
+        "error_message": failure_message(exc),
+    }
+
+
+def safe_model_identifier(model: str) -> str:
+    """Keep ordinary model IDs but replace URL-like or credential-like values."""
+    name = str(model)
+    if not re.fullmatch(r"[A-Za-z0-9_.:/-]{1,120}", name) or "://" in name:
+        return "configured-model"
+    return name
+
+
+def missing_writer_providers() -> list[dict]:
+    """Represent skipped default providers as missing-key diagnostics, without key values."""
+    load_dotenv(ROOT / ".env")
+    providers = ["gemini", "groq"]
+    if os.getenv("SCOUT_ENABLE_NVIDIA") == "1":
+        providers.append("nvidia")
+    missing = []
+    for provider in providers:
+        if os.getenv(f"{provider.upper()}_API_KEY"):
+            continue
+        model = os.getenv(f"{provider.upper()}_WRITE_BRIEF_MODEL")
+        model = safe_model_identifier(
+            model or DEFAULT_MODELS.get(provider, {}).get("write_brief", "configured-model")
+        )
+        missing.append(
+            {
+                "node": "write_brief",
+                "provider": provider,
+                "model": model,
+                "calls": 0,
+                "input_tokens": 0,
+                "output_tokens": 0,
+                "cache_hit": False,
+                "failed": True,
+                "error_class": "MissingKeyError",
+                "error_message": "missing key",
+            }
+        )
+    return missing
+
+
+def run_writer_providers(
+    value: Any,
+    config: dict,
+    *,
+    chain: list[Runnable],
+    missing: list[dict],
+) -> tuple[Any, dict]:
+    """Try writers in order and return the failed-provider audit with the first success."""
+    failures = list(missing)
+    for provider in chain:
+        try:
+            result, receipt = provider.invoke(value, config=config)
+        except ProviderAttemptError as exc:
+            failures.append(exc.diagnostic)
+            continue
+        except Exception as exc:
+            failures.append(
+                failure_record(
+                    {"node": "write_brief", "provider": "unknown", "model": "unknown"}, exc
+                )
+            )
+            continue
+        return result, receipt | {"provider_failures": failures}
+    raise ProviderFallbackError(failures)
+
+
 def invoke_provider(
     messages: list, *, bound: Runnable, receipt: dict, schema: type[BaseModel] | None
 ) -> tuple[Any, dict]:
@@ -163,8 +280,14 @@ def invoke_provider(
         reraise=True,
     )
     usage = TokenUsageCapture()
-    with _batch_slots if receipt["node"] == "analyze_batch" else nullcontext():
-        value = checked_output(messages, bound, receipt["node"], schema, retry, usage)
+    try:
+        with _batch_slots if receipt["node"] == "analyze_batch" else nullcontext():
+            value = checked_output(messages, bound, receipt["node"], schema, retry, usage)
+    except Exception as exc:
+        if receipt["node"] != "write_brief":
+            raise
+        diagnostic = failure_record(receipt, exc, max(usage.receipt()["calls"], 1))
+        raise ProviderAttemptError(diagnostic) from None
     if llm_cache_enabled():
         encoded = encode_response(value)
         if encoded is not None:
@@ -237,6 +360,9 @@ def get_model(
         )
     if not chain:
         raise ValueError("No configured model provider. Use --offline for the fixture walkthrough.")
+    if node == "write_brief":
+        missing = missing_writer_providers() if providers is None else []
+        return RunnableLambda(partial(run_writer_providers, chain=chain, missing=missing))
     return chain[0].with_fallbacks(chain[1:])
 
 

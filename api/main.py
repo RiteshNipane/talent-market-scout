@@ -1,7 +1,9 @@
 """Small public HTTP surface for Vercel's Python runtime."""
 
 import json
+import logging
 import os
+from contextlib import asynccontextmanager
 from collections.abc import Iterator
 from functools import lru_cache
 from pathlib import Path
@@ -17,11 +19,35 @@ from langgraph.graph.state import CompiledStateGraph
 from langgraph.types import Command
 from pydantic import BaseModel, Field, model_validator
 
-from talent_scout.config import CONCURRENCY, browser_intake_enabled, missing_keys
+from talent_scout.config import (
+    CONCURRENCY,
+    browser_intake_enabled,
+    missing_keys,
+    writer_provider_status,
+)
 from talent_scout.graph import build_graph
 from talent_scout.schemas import ParsedRequest, SearchPlan
 
-app = FastAPI(title="Talent Market Scout API", docs_url=None, redoc_url=None)
+logger = logging.getLogger(__name__)
+
+
+def report_hosted_configuration() -> None:
+    """Log only missing variable names so Vercel logs cannot expose credential values."""
+    if os.getenv("VERCEL") != "1":
+        return
+    status = writer_provider_status()
+    missing = status["missing_keys"]
+    if missing:
+        logger.warning("MISSING write_brief environment variables: %s", ", ".join(missing))
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    report_hosted_configuration()
+    yield
+
+
+app = FastAPI(title="Talent Market Scout API", docs_url=None, redoc_url=None, lifespan=lifespan)
 STEP_LABELS = {
     "intake": "Reading the hiring request",
     "clarify": "Preparing a clarification",
@@ -172,9 +198,12 @@ def health() -> dict[str, str]:
 
 
 @app.get("/api/config")
-def public_config() -> dict[str, bool]:
-    """Expose the non-secret intake switch to the public browser UI."""
-    return {"browser_intake": browser_intake_enabled()}
+def public_config() -> dict[str, Any]:
+    """Expose intake and writer readiness without revealing secret values."""
+    return {
+        "browser_intake": browser_intake_enabled(),
+        "write_brief": writer_provider_status(),
+    }
 
 
 @app.post("/api/runs")

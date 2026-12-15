@@ -20,11 +20,50 @@ def test_hosted_ui_and_config_are_public() -> None:
 
 def test_public_config_exposes_browser_intake(monkeypatch) -> None:
     monkeypatch.setenv("BROWSER_INTAKE", "1")
+    monkeypatch.setenv("GEMINI_API_KEY", "fixture-secret")
+    monkeypatch.setenv("GROQ_API_KEY", "")
+    monkeypatch.setenv("SCOUT_ENABLE_NVIDIA", "0")
 
     response = client().get("/api/config")
 
     assert response.status_code == 200
-    assert response.json() == {"browser_intake": True}
+    assert response.json() == {
+        "browser_intake": True,
+        "write_brief": {
+            "available": True,
+            "configured_providers": ["gemini"],
+            "missing_keys": ["GROQ_API_KEY"],
+            "key_variables": ["GEMINI_API_KEY", "GROQ_API_KEY"],
+            "model_overrides": ["GEMINI_WRITE_BRIEF_MODEL", "GROQ_WRITE_BRIEF_MODEL"],
+        },
+    }
+    assert "fixture-secret" not in response.text
+
+
+def test_vercel_startup_reports_missing_key_names_only(monkeypatch, caplog) -> None:
+    monkeypatch.setenv("VERCEL", "1")
+    monkeypatch.setenv("GEMINI_API_KEY", "")
+    monkeypatch.setenv("GROQ_API_KEY", "")
+    monkeypatch.setenv("SCOUT_ENABLE_NVIDIA", "0")
+    monkeypatch.setenv("GEMINI_WRITE_BRIEF_MODEL", "model-private-value")
+
+    web_api.report_hosted_configuration()
+
+    assert "MISSING write_brief environment variables" in caplog.text
+    assert "GEMINI_API_KEY" in caplog.text and "GROQ_API_KEY" in caplog.text
+    assert "model-private-value" not in caplog.text
+
+
+def test_hosted_startup_check_skips_disabled_nvidia(monkeypatch, caplog) -> None:
+    monkeypatch.setenv("VERCEL", "1")
+    monkeypatch.setenv("GEMINI_API_KEY", "fixture-key")
+    monkeypatch.setenv("GROQ_API_KEY", "")
+    monkeypatch.setenv("SCOUT_ENABLE_NVIDIA", "0")
+
+    web_api.report_hosted_configuration()
+
+    assert "GROQ_API_KEY" in caplog.text
+    assert "NVIDIA_API_KEY" not in caplog.text
 
 
 def test_server_intake_is_default_and_browser_failure_notice_is_visible(monkeypatch) -> None:

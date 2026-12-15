@@ -164,6 +164,8 @@ Cache entries are local to the configured database/path. They are not shared aut
 
 Gemini is first in the default provider chain and Groq is the fallback. The defaults use `gemini-3.1-flash-lite` for intake, plan search, fetch-agent tool use, and posting analysis, and `gemini-3.5-flash-lite` for brief writing. Groq defaults use `openai/gpt-oss-20b` for the smaller nodes and `openai/gpt-oss-120b` for writing. Model names can be overridden per node in `.env`.
 
+The writer uses `GEMINI_API_KEY` and/or `GROQ_API_KEY`; the corresponding `GEMINI_WRITE_BRIEF_MODEL` and `GROQ_WRITE_BRIEF_MODEL` variables are optional model overrides. NVIDIA is included only when `SCOUT_ENABLE_NVIDIA=1`, and then needs `NVIDIA_API_KEY` plus `NVIDIA_WRITE_BRIEF_MODEL`. The hosted config endpoint and Vercel startup logs show missing environment variable names only. If a provider fails, the run log records its provider, model, error class, and a short sanitized reason.
+
 Temporary model quota failures receive a bounded retry. Schema or domain validation failure gets one correction attempt, after which the next configured provider is tried. If every writer provider fails, the report uses a deterministic brief built from computed facts. NVIDIA is disabled by default; an earlier smoke test returned HTTP 400 for structured requests, so enabling `SCOUT_ENABLE_NVIDIA=1` is experimental and may fail.
 
 ## Known limitations
