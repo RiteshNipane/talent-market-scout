@@ -20,6 +20,7 @@ def test_hosted_ui_and_config_are_public() -> None:
 
 def test_public_config_exposes_browser_intake(monkeypatch) -> None:
     monkeypatch.setenv("BROWSER_INTAKE", "1")
+    monkeypatch.setenv("NVIDIA_API_KEY", "")
     monkeypatch.setenv("GEMINI_API_KEY", "fixture-secret")
     monkeypatch.setenv("GROQ_API_KEY", "")
     monkeypatch.setenv("SCOUT_ENABLE_NVIDIA", "0")
@@ -32,9 +33,13 @@ def test_public_config_exposes_browser_intake(monkeypatch) -> None:
         "write_brief": {
             "available": True,
             "configured_providers": ["gemini"],
-            "missing_keys": ["GROQ_API_KEY"],
-            "key_variables": ["GEMINI_API_KEY", "GROQ_API_KEY"],
-            "model_overrides": ["GEMINI_WRITE_BRIEF_MODEL", "GROQ_WRITE_BRIEF_MODEL"],
+            "missing_keys": ["NVIDIA_API_KEY", "GROQ_API_KEY"],
+            "key_variables": ["NVIDIA_API_KEY", "GEMINI_API_KEY", "GROQ_API_KEY"],
+            "model_overrides": [
+                "NVIDIA_WRITE_BRIEF_MODEL",
+                "GEMINI_WRITE_BRIEF_MODEL",
+                "GROQ_WRITE_BRIEF_MODEL",
+            ],
         },
     }
     assert "fixture-secret" not in response.text
@@ -42,6 +47,7 @@ def test_public_config_exposes_browser_intake(monkeypatch) -> None:
 
 def test_vercel_startup_reports_missing_key_names_only(monkeypatch, caplog) -> None:
     monkeypatch.setenv("VERCEL", "1")
+    monkeypatch.setenv("NVIDIA_API_KEY", "")
     monkeypatch.setenv("GEMINI_API_KEY", "")
     monkeypatch.setenv("GROQ_API_KEY", "")
     monkeypatch.setenv("SCOUT_ENABLE_NVIDIA", "0")
@@ -50,12 +56,14 @@ def test_vercel_startup_reports_missing_key_names_only(monkeypatch, caplog) -> N
     web_api.report_hosted_configuration()
 
     assert "MISSING write_brief environment variables" in caplog.text
-    assert "GEMINI_API_KEY" in caplog.text and "GROQ_API_KEY" in caplog.text
+    assert "NVIDIA_API_KEY" in caplog.text and "GEMINI_API_KEY" in caplog.text
+    assert "GROQ_API_KEY" in caplog.text
     assert "model-private-value" not in caplog.text
 
 
-def test_hosted_startup_check_skips_disabled_nvidia(monkeypatch, caplog) -> None:
+def test_hosted_startup_lists_missing_nvidia_writer_key(monkeypatch, caplog) -> None:
     monkeypatch.setenv("VERCEL", "1")
+    monkeypatch.setenv("NVIDIA_API_KEY", "")
     monkeypatch.setenv("GEMINI_API_KEY", "fixture-key")
     monkeypatch.setenv("GROQ_API_KEY", "")
     monkeypatch.setenv("SCOUT_ENABLE_NVIDIA", "0")
@@ -63,7 +71,7 @@ def test_hosted_startup_check_skips_disabled_nvidia(monkeypatch, caplog) -> None
     web_api.report_hosted_configuration()
 
     assert "GROQ_API_KEY" in caplog.text
-    assert "NVIDIA_API_KEY" not in caplog.text
+    assert "NVIDIA_API_KEY" in caplog.text
 
 
 def test_server_intake_is_default_and_browser_failure_notice_is_visible(monkeypatch) -> None:

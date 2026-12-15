@@ -48,8 +48,8 @@ def test_nvidia_wire_schema() -> None:
         assert result.content == "done" and receipt["provider"] == "nvidia"
 
 
-def test_nvidia_is_opt_in_for_the_default_provider_chain(monkeypatch) -> None:
-    """Keep NVIDIA available for explicit checks without making it a default fallback."""
+def test_nvidia_is_opt_in_outside_writer_chain(monkeypatch) -> None:
+    """NVIDIA serves writing by key, while other nodes still need the opt-in flag."""
     from talent_scout import llm
 
     for key in ("GEMINI_API_KEY", "GROQ_API_KEY"):

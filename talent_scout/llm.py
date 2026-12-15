@@ -102,6 +102,7 @@ DEFAULT_MODELS = {
         "analyze_batch": "openai/gpt-oss-20b",
         "write_brief": "openai/gpt-oss-120b",
     },
+    "nvidia": {"write_brief": "nvidia/nemotron-3.5-super-vl-120b-a12b"},
 }
 
 
@@ -115,11 +116,18 @@ def candidates(node: str) -> list[tuple[str, str, Any]]:
     """Build configured providers in preference order; model IDs come from the environment."""
     load_dotenv(ROOT / ".env")
     result = []
-    for provider, adapter in [("gemini", "google_genai"), ("groq", "groq"), ("nvidia", "openai")]:
-        # NVIDIA's OpenAI-compatible endpoint answered every structured call with a 400
-        # during evaluation, so it stays opt-in: a key alone no longer puts it in the
-        # default chain. Set SCOUT_ENABLE_NVIDIA=1 to try it explicitly.
-        if provider == "nvidia" and os.getenv("SCOUT_ENABLE_NVIDIA") != "1":
+    provider_order = (
+        [("nvidia", "openai"), ("gemini", "google_genai"), ("groq", "groq")]
+        if node == "write_brief"
+        else [("gemini", "google_genai"), ("groq", "groq"), ("nvidia", "openai")]
+    )
+    for provider, adapter in provider_order:
+        # NIM leads report writing when configured; other graph nodes keep NVIDIA opt-in.
+        if (
+            provider == "nvidia"
+            and node != "write_brief"
+            and os.getenv("SCOUT_ENABLE_NVIDIA") != "1"
+        ):
             continue
         key = os.getenv(provider.upper() + "_API_KEY")
         if not key:
@@ -199,9 +207,7 @@ def safe_model_identifier(model: str) -> str:
 def missing_writer_providers() -> list[dict]:
     """Represent skipped default providers as missing-key diagnostics, without key values."""
     load_dotenv(ROOT / ".env")
-    providers = ["gemini", "groq"]
-    if os.getenv("SCOUT_ENABLE_NVIDIA") == "1":
-        providers.append("nvidia")
+    providers = ["nvidia", "gemini", "groq"]
     missing = []
     for provider in providers:
         if os.getenv(f"{provider.upper()}_API_KEY"):

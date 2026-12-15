@@ -40,3 +40,28 @@ def test_candidates_use_safe_defaults_and_keep_environment_overrides(monkeypatch
         [model for _, model, _ in candidates] == ["gemini-3.1-flash-lite", "openai/gpt-oss-20b"]
         for candidates in lighter_tiers.values()
     )
+
+
+def test_nvidia_nim_has_writer_priority_when_key_is_configured(monkeypatch) -> None:
+    """NIM is the preferred writer even when other nodes keep NVIDIA disabled."""
+    monkeypatch.setattr(llm, "load_dotenv", lambda *_args: None)
+    monkeypatch.setenv("NVIDIA_API_KEY", "fixture-key")
+    monkeypatch.setenv("NVIDIA_WRITE_BRIEF_MODEL", "nvidia/test-model")
+    monkeypatch.setenv("SCOUT_ENABLE_NVIDIA", "0")
+    monkeypatch.setenv("GEMINI_API_KEY", "fixture-key")
+    monkeypatch.setenv("GROQ_API_KEY", "fixture-key")
+    calls = []
+
+    def fake_init(model, **kwargs):
+        calls.append((model, kwargs))
+        return model
+
+    monkeypatch.setattr(llm, "init_chat_model", fake_init)
+
+    writing = llm.candidates("write_brief")
+    intake = llm.candidates("intake")
+
+    assert [provider for provider, _, _ in writing] == ["nvidia", "gemini", "groq"]
+    assert writing[0][1] == "nvidia/test-model"
+    assert calls[0][1]["base_url"] == "https://integrate.api.nvidia.com/v1"
+    assert [provider for provider, _, _ in intake] == ["gemini", "groq"]

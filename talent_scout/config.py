@@ -167,9 +167,8 @@ def max_tokens_per_run() -> int | None:
 def writer_provider_status() -> dict[str, object]:
     """Report writer key names and provider availability without reading values into output."""
     load_dotenv(ROOT / ".env")
-    enabled = ["gemini", "groq"]
-    if os.getenv("SCOUT_ENABLE_NVIDIA") == "1":
-        enabled.append("nvidia")
+    # NVIDIA is the preferred writer; other nodes still require the opt-in flag.
+    enabled = ["nvidia", "gemini", "groq"]
     configured = [provider for provider in enabled if os.getenv(f"{provider.upper()}_API_KEY")]
     missing = [f"{provider.upper()}_API_KEY" for provider in enabled if provider not in configured]
     return {
