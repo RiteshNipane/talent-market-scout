@@ -13,7 +13,7 @@ from typing import Any
 from uuid import uuid4
 
 from fastapi import Depends, FastAPI, HTTPException
-from fastapi.responses import StreamingResponse
+from fastapi.responses import HTMLResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from langgraph.graph.state import CompiledStateGraph
 from langgraph.types import Command
@@ -27,6 +27,11 @@ from talent_scout.config import (
 )
 from talent_scout.graph import build_graph
 from talent_scout.schemas import ParsedRequest, SearchPlan
+
+try:
+    from api.fallback_ui import PAGE as FALLBACK_PAGE
+except ImportError:  # Vercel may load this file as a top-level module.
+    from fallback_ui import PAGE as FALLBACK_PAGE
 
 logger = logging.getLogger(__name__)
 
@@ -314,8 +319,13 @@ def get_run(thread_id: str, owner: str = Depends(user_id)) -> dict:
 
 
 # StaticFiles keeps the UI and API on one origin; Vercel can serve these files via its CDN.
-app.mount(
-    "/",
-    StaticFiles(directory=Path(__file__).resolve().parents[1] / "frontend", html=True),
-    name="frontend",
-)
+# If frontend/ is missing from the deployment, importing must not crash the whole function.
+FRONTEND = Path(__file__).resolve().parents[1] / "frontend"
+if FRONTEND.is_dir():
+    app.mount("/", StaticFiles(directory=FRONTEND, html=True), name="frontend")
+else:
+    logger.warning("frontend/ not found; serving the built-in fallback page.")
+
+    @app.get("/", response_class=HTMLResponse)
+    def fallback_page() -> str:
+        return FALLBACK_PAGE
