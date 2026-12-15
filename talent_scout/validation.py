@@ -3,8 +3,7 @@
 import re
 from decimal import Decimal, ROUND_HALF_UP
 
-from .brief_facts import baseline
-from .schemas import HiringOutlook, MarketBrief
+from .schemas import BriefNarrative
 
 NUMBER = re.compile(
     r"(?<![\w.])[+−-]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?(?:\s*(?:%|percent\b))?", re.I
@@ -31,55 +30,72 @@ def supported(value: tuple[Decimal, bool], allowed: list[tuple[Decimal, bool]]) 
     )
 
 
-def validate_draft(draft: MarketBrief, payload: dict) -> None:
-    """A number from a different dimension cannot support an unrelated claim."""
+THIN_TERMS = ("thin", "limited", "small sample", "insufficient")
+PAY_TERMS = (
+    "most",
+    "minority",
+    "undisclosed",
+    "limited pay",
+    "few",
+    "no relevant posting disclosed",
+)
+SENTENCE_END = re.compile(r"(?<=[.!?])\s+")
+
+
+def sentences(text: str) -> list[str]:
+    return [s for s in SENTENCE_END.split(text.strip()) if s]
+
+
+def has_number(text: str) -> bool:
+    return bool(numbers(text))
+
+
+def append_clause(summary: str, clause: str) -> str:
+    """Attach a required caveat without adding a fourth sentence."""
+    parts = sentences(summary)
+    if len(parts) < 3:
+        return f"{summary.strip()} {clause.capitalize()}."
+    parts[-1] = parts[-1].rstrip(".!? ") + f"; {clause}."
+    return " ".join(parts)
+
+
+def repair_draft(draft: BriefNarrative, payload: dict) -> BriefNarrative:
+    """Fix what Python can fix, so one stray digit or missing caveat never discards a good draft.
+
+    Numeric prose is dropped, not trusted: a summary sentence with a number is removed, and an
+    insight with a number is blanked so the caller keeps the deterministic text for that slot.
+    """
     stats = payload["market_stats"]
-    truth = baseline(stats, HiringOutlook.model_validate(payload["signals"]["suggested"]))
-    if len(draft.insights) != len(truth.insights):
-        raise ValueError("Supply one insight for each of the five measured dimensions.")
-    fields = [
-        ("summary", draft.summary, truth.summary),
-        ("outlook", draft.outlook.reason, truth.outlook.reason),
-    ]
-    fields.extend(
-        (f"insight {i}", d.text, t.text)
-        for i, (d, t) in enumerate(zip(draft.insights, truth.insights, strict=True), 1)
-    )
-    problems = []
-    for name, actual, expected in fields:
-        allowed = numbers(expected)
-        claims = numbers(actual)
-        if any(not supported(v, allowed) for v in claims) or (allowed and not claims):
-            problems.append(name)
-    if problems:
-        raise ValueError("Unsupported or missing numeric claims in " + ", ".join(problems))
-    if not 2 <= len(re.split(r"(?<=[.!?])\s+", draft.summary.strip())) <= 3:
-        raise ValueError("Summary requires two or three sentences")
-    narrative = " ".join([draft.summary, *(i.text for i in draft.insights)]).casefold()
-    if stats["thin"] and not any(
-        term in narrative for term in ("thin", "limited", "small sample", "insufficient")
-    ):
-        raise ValueError("Mention the limited evidence in this search")
+    kept = [s for s in sentences(draft.summary) if not has_number(s)]
+    summary = " ".join(kept[:3])
+    narrative = summary.casefold()
+    if summary and stats["thin"] and not any(t in narrative for t in THIN_TERMS):
+        summary = append_clause(summary, "the evidence in this search is limited")
+    narrative = summary.casefold()
     if (
-        stats["relevant"]
+        summary
+        and stats["relevant"]
         and stats["n_disclosed"] < stats["relevant"] / 2
-        and not any(
-            term in narrative
-            for term in (
-                "most",
-                "minority",
-                "undisclosed",
-                "limited pay",
-                "few",
-                "no relevant posting disclosed",
-            )
+        and not any(t in narrative for t in PAY_TERMS)
+    ):
+        summary = append_clause(summary, "most postings did not disclose pay")
+    insights = ["" if has_number(t) else t.strip() for t in draft.insight_texts]
+    return BriefNarrative(summary=summary or draft.summary, insight_texts=insights)
+
+
+def validate_draft(draft: BriefNarrative, payload: dict) -> BriefNarrative:
+    """Return a repaired draft, or raise ValueError when it is unusable.
+
+    Python owns every number, so numeric prose is stripped rather than rejected. Only a draft
+    that cannot be repaired (too little prose left) triggers a retry or the next provider.
+    """
+    if len(draft.insight_texts) != 5:
+        raise ValueError("Supply one qualitative insight for each measured dimension.")
+    fixed = repair_draft(draft, payload)
+    if len(sentences(fixed.summary)) < 2 or has_number(fixed.summary):
+        raise ValueError(
+            "Summary must be two or three qualitative sentences with no digits or percentages."
         )
-    ):
-        raise ValueError("Mention limited pay disclosure")
-    if (
-        draft.recommendations.job_title not in [stats["role"], *stats["allowed_titles"]]
-        or draft.outlook.label != truth.outlook.label
-    ):
-        raise ValueError("Unsupported title or outlook")
-    if "demand-side" not in draft.outlook.reason.casefold() or "\n" in draft.outlook.reason.strip():
-        raise ValueError("Outlook requires a one-line demand-side explanation")
+    if sum(bool(t) for t in fixed.insight_texts) < 3:
+        raise ValueError("Insights must be qualitative text with no digits or percentages.")
+    return fixed

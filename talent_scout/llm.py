@@ -174,7 +174,10 @@ def failure_message(exc: BaseException) -> str:
         word in message for word in ("model not found", "unknown model", "model does not exist")
     ):
         return "model not found"
-    if "unsupported or missing numeric claims" in message or "numeric-guard" in message:
+    if any(
+        phrase in message
+        for phrase in ("numeric claims", "numeric-guard", "digits or percentages")
+    ):
         return "numeric-guard rejection"
     if isinstance(exc, (ValidationError, OutputParserException)):
         return "schema validation failed"
@@ -340,8 +343,38 @@ def validate_output(value: Any, messages: list, node: str, schema: type[BaseMode
     if node == "analyze_batch" and value.batch_id != json.loads(original[-1][1])["batch_id"]:
         raise ValueError("Return the supplied batch_id exactly")
     if node == "write_brief":
-        validate_draft(value, json.loads(original[-1][1]))
+        value = validate_draft(value, json.loads(original[-1][1]))
     return value
+
+
+def extract_json(text: str) -> str:
+    """Strip reasoning tags and code fences so chatty models still yield parseable JSON."""
+    text = re.sub(r"<think>.*?</think>", "", text, flags=re.S)
+    text = re.sub(r"```(?:json)?", "", text)
+    start, end = text.find("{"), text.rfind("}")
+    return text[start : end + 1] if start != -1 and end > start else text
+
+
+def json_text_runnable(chat: BaseChatModel, schema: type[BaseModel]) -> Runnable:
+    """Ask for plain JSON and parse it ourselves; tool-calling is unreliable on some NIM models."""
+    contract = json.dumps(schema.model_json_schema(), ensure_ascii=False)
+
+    def run(messages: list, config=None) -> Any:
+        role, text = messages[0]
+        prompt = [
+            (role, f"{text}\nReply with ONLY one JSON object, no prose, matching: {contract}"),
+            *messages[1:],
+        ]
+        reply = chat.invoke(prompt, config=config)
+        content = reply.content
+        if isinstance(content, list):
+            content = "".join(c.get("text", "") if isinstance(c, dict) else str(c) for c in content)
+        try:
+            return schema.model_validate_json(extract_json(content or ""))
+        except ValidationError as exc:
+            raise OutputParserException(f"Invalid JSON: {exc.error_count()} errors") from exc
+
+    return RunnableLambda(run)
 
 
 def get_model(
@@ -359,7 +392,12 @@ def get_model(
             if provider == "nvidia" and isinstance(chat, BaseChatModel)
             else {}
         )
-        bound = chat.bind_tools(tools) if tools else chat.with_structured_output(schema, **options)
+        if tools:
+            bound = chat.bind_tools(tools)
+        elif provider == "nvidia" and node == "write_brief" and isinstance(chat, BaseChatModel):
+            bound = json_text_runnable(chat, schema)
+        else:
+            bound = chat.with_structured_output(schema, **options)
         receipt = {"node": node, "provider": provider, "model": name}
         chain.append(
             RunnableLambda(partial(invoke_provider, bound=bound, receipt=receipt, schema=schema))

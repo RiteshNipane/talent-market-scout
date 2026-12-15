@@ -6,7 +6,7 @@ from ..prompts import WRITE_BRIEF
 from ..llm import structured
 from ..model_usage import token_total
 from ..render import render
-from ..schemas import MarketBrief, Metadata, RunNotes
+from ..schemas import BriefNarrative, Metadata, RunNotes
 from ..state import ScoutState
 
 
@@ -66,7 +66,7 @@ def write_brief(state: ScoutState, config: RunnableConfig, model: Runnable) -> d
     try:
         draft, receipt = structured(
             model,
-            MarketBrief,
+            BriefNarrative,
             WRITE_BRIEF,
             payload,
         )
@@ -74,10 +74,9 @@ def write_brief(state: ScoutState, config: RunnableConfig, model: Runnable) -> d
         append_writer_failures(failures, receipts, notes)
         receipts.append(receipt)
         truth.summary = draft.summary
-        truth.outlook.reason = draft.outlook.reason
-        truth.recommendations.job_title = draft.recommendations.job_title
-        for authoritative, prose in zip(truth.insights, draft.insights, strict=True):
-            authoritative.text = prose.text
+        for authoritative, prose in zip(truth.insights, draft.insight_texts, strict=True):
+            # A blank slot means the writer produced a number there; keep Python's own text.
+            authoritative.text = prose or authoritative.text
     except Exception as exc:
         failures = getattr(exc, "failures", [])
         append_writer_failures(failures, receipts, notes)
