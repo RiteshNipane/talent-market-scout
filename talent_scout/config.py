@@ -104,7 +104,7 @@ TOKEN_LIMIT = {
     "plan_search": 1024,
     "fetch_agent": 512,
     "analyze_batch": 8192,
-    "write_brief": 2048,
+    "write_brief": 4096,
 }
 # Multiple pages may contribute to a batch, but only three workers may call models at once.
 CONCURRENCY = 3
@@ -153,7 +153,8 @@ def snippet_max_chars() -> int:
 def analysis_cap() -> int:
     """Apply the 500 posting ceiling or the 60 posting demo cap."""
     load_dotenv(ROOT / ".env")
-    configured = max(1, min(500, int(os.getenv("MAX_ANALYSED_POSTINGS", "500"))))
+    configured = max(
+        1, min(500, int(os.getenv("MAX_ANALYSED_POSTINGS", "500"))))
     return min(configured, 60) if os.getenv("DEV_MODE") == "1" else configured
 
 
@@ -169,8 +170,10 @@ def writer_provider_status() -> dict[str, object]:
     load_dotenv(ROOT / ".env")
     # NVIDIA is the preferred writer; other nodes still require the opt-in flag.
     enabled = ["nvidia", "gemini", "groq"]
-    configured = [provider for provider in enabled if os.getenv(f"{provider.upper()}_API_KEY")]
-    missing = [f"{provider.upper()}_API_KEY" for provider in enabled if provider not in configured]
+    configured = [provider for provider in enabled if os.getenv(
+        f"{provider.upper()}_API_KEY")]
+    missing = [
+        f"{provider.upper()}_API_KEY" for provider in enabled if provider not in configured]
     return {
         "available": bool(configured),
         "configured_providers": configured,
@@ -184,7 +187,8 @@ def missing_keys() -> list[str]:
     """Identify missing inputs without reading secret values into a run log."""
     if offline_enabled():
         return []
-    adzuna_ready = all(os.getenv(k) for k in ("ADZUNA_APP_ID", "ADZUNA_APP_KEY"))
+    adzuna_ready = all(os.getenv(k)
+                       for k in ("ADZUNA_APP_ID", "ADZUNA_APP_KEY"))
     jooble_ready = bool(os.getenv("JOOBLE_INDIA_API_KEY"))
     missing = [] if adzuna_ready or jooble_ready else ["a configured jobs source"]
     writer_status = writer_provider_status()
